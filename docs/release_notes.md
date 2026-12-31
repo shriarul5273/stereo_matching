@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.3.0 - 2026-12-31
+
 ### Added
 
 - Stereo datasets (folder, KITTI 2015, Middlebury 2014), PFM reading and paired
