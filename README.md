@@ -111,6 +111,8 @@ or export a two-input ONNX graph and quantize it with ONNX Runtime.
 
 All families support `pipeline()`, Auto Classes, and CLI prediction.
 
+FoundationStereo and S2M2 are **non-commercial only**; see [License](#license).
+
 | Family | Variants |
 |---|---|
 | RAFT-Stereo | `raft-stereo`, `raft-stereo-middlebury`, `raft-stereo-eth3d`, `raft-stereo-realtime` |
@@ -280,4 +282,6 @@ This library builds on the work of 8 stereo matching research families. See [doc
 
 ## License
 
-MIT
+The library's own code is MIT. Bundled model code keeps its upstream licence,
+and two families are **non-commercial only**: FoundationStereo (NVIDIA licence)
+and S2M2 (CC BY-NC 4.0). See [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).

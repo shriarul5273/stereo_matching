@@ -6,6 +6,9 @@ The top-level package currently registers 8 model families and 31 variant IDs fr
 
 For fine-tuning, see [training.md](training.md).
 
+FoundationStereo and S2M2 are **non-commercial only**. See
+[THIRD_PARTY_LICENSES.md](../THIRD_PARTY_LICENSES.md) for every family.
+
 | Family | Registered IDs | Weight source | Local `.pth` loading |
 |---|---|---|---|
 | RAFT-Stereo | 4 IDs (`raft-stereo*`) | Hugging Face model repo | ✓ |

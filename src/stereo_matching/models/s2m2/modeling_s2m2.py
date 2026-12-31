@@ -1,6 +1,9 @@
 """
 S2M2: Scalable Stereo Matching Model (ICCV 2025).
 
+License: CC BY-NC 4.0, non-commercial use only — see the LICENSE file beside
+this module.
+
 Vendored from third-party/s2m2/src/s2m2/core/model/ in dependency order:
   1. utils.py          — _s2m2_custom_sinc, _s2m2_custom_unfold, _s2m2_coords_grid,
                          _s2m2_bilinear_sampler, _s2m2_get_pe
