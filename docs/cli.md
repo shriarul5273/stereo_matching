@@ -94,7 +94,7 @@ support.
 
 ## `list-models`
 
-Print the 31 registered variant IDs:
+Print the 36 registered variant IDs:
 
 ```bash
 stereo-matching list-models

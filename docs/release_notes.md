@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### New models
+
+- Lite Any Stereo V2 (`lite-any-stereo-s`, `-m`, `-l`, `-h`).
+
 ### Licensing
 
 - Ship each bundled model's upstream licence. **FoundationStereo and S2M2 are

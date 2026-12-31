@@ -2,7 +2,7 @@
 
 All model families, registered variant IDs, configuration options, and citations.
 
-The top-level package currently registers 8 model families and 31 variant IDs from `src/stereo_matching/models/`.
+The top-level package currently registers 9 model families and 36 variant IDs from `src/stereo_matching/models/`.
 
 For fine-tuning, see [training.md](training.md).
 
@@ -19,6 +19,7 @@ FoundationStereo and S2M2 are **non-commercial only**. See
 | IGEV++ | 6 IDs (`igev-plusplus*`) | Hugging Face model repo | ✓ |
 | S2M2 | 4 IDs (`s2m2*`) | Hugging Face model repo | ✓ |
 | UniMatch | 5 IDs (`unimatch*`) | Direct checkpoint URLs or local file | ✓ |
+| Lite Any Stereo V2 | 5 IDs | Hugging Face model repo | ✓ |
 
 ---
 
@@ -549,6 +550,21 @@ model = UniMatchModel.from_pretrained(
 | `unimatch-sceneflow` | ✓ | ✓ | ✓ |
 | `unimatch-kitti15` | ✓ | ✓ | ✓ |
 | `unimatch-middlebury` | ✓ | ✓ | ✓ |
+
+---
+
+## Lite Any Stereo V2
+
+Small, fast feed-forward models for zero-shot use ([project](https://github.com/TomTomTommi/LiteAnyStereo), MIT). Weights are fetched from [tomtomtommi/LiteAnyStereoV2](https://huggingface.co/tomtomtommi/LiteAnyStereoV2).
+
+| ID | Size | Checkpoint |
+|---|---|---|
+| `lite-any-stereo-s` | S | `LAS2_S.pth` (24 MB) |
+| `lite-any-stereo-m`, `lite-any-stereo` | M | `LAS2_M.pth` (42 MB) |
+| `lite-any-stereo-l` | L | `LAS2_L.pth` (109 MB) |
+| `lite-any-stereo-h` | H, with iterative refinement | `LAS2_H.pth` (47 MB) |
+
+The search range is `max_disparity` = 192 pixels at the processing resolution (`input_size` rows). For a local file pass `variant="s"`, `"m"`, `"l"` or `"h"`.
 
 ---
 

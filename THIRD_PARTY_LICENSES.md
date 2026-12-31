@@ -14,6 +14,7 @@ their licences. Each directory holds a copy, and they ship with the package.
 | IGEV++ | [gangweiX/IGEV-plusplus](https://github.com/gangweiX/IGEV-plusplus) | MIT | Allowed |
 | S2M2 | [junhong-3dv/s2m2](https://github.com/junhong-3dv/s2m2) | CC BY-NC 4.0 | **Not allowed**: non-commercial only |
 | UniMatch | [autonomousvision/unimatch](https://github.com/autonomousvision/unimatch) | MIT | Allowed |
+| Lite Any Stereo V2 | [TomTomTommi/LiteAnyStereo](https://github.com/TomTomTommi/LiteAnyStereo) | MIT | Allowed |
 
 **FoundationStereo and S2M2 may not be used commercially**, whether through
 this library or otherwise, without permission from their authors.

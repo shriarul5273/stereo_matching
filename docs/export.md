@@ -111,7 +111,7 @@ horizontal disparity scale in the deployment application.
 ## Model compatibility
 
 The export helper and its two-input contract are tested with a small offline
-stereo model. The 31 pretrained variants have not all been certified for ONNX.
+stereo model. The 36 pretrained variants have not all been certified for ONNX.
 Vendored architectures may contain unsupported operators or trace-time Python
 control flow. Use `verify=True` where supported, inspect warnings, and test real
 images before production deployment.

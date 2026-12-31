@@ -105,6 +105,7 @@ module = [
     "stereo_matching.models.raft_stereo.modeling_raft_stereo",
     "stereo_matching.models.s2m2.modeling_s2m2",
     "stereo_matching.models.unimatch.modeling_unimatch",
+    "stereo_matching.models.lite_any_stereo.modeling_lite_any_stereo",
 ]
 disable_error_code = [
     "arg-type",

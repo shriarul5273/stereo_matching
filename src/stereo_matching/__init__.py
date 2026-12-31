@@ -22,6 +22,7 @@ from .models import igev_stereo
 from .models import igev_plusplus
 from .models import s2m2
 from .models import unimatch
+from .models import lite_any_stereo
 
 
 def load_dataset(
