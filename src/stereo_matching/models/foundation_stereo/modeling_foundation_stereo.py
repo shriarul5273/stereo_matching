@@ -9,7 +9,8 @@ links are required.  The only external packages needed are:
 depth_anything (DPTHead, FeatureFusionBlock, etc.) is inlined directly into this file.
 
 Original source: https://github.com/NVlabs/FoundationStereo
-License: NVIDIA proprietary — see third-party/FoundationStereo/LICENSE
+License: NVIDIA licence, non-commercial use only — see the LICENSE file beside
+this module.
 """
 
 from __future__ import annotations

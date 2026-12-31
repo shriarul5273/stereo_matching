@@ -11,8 +11,9 @@ authors = [
 description = "A unified Python library for stereo inference, visualization, ONNX export, and quantization"
 readme = "README.md"
 requires-python = ">=3.10"
-license = "MIT"
-license-files = ["LICENSE"]
+# The package's own code is MIT; bundled model code keeps its upstream licence.
+license = "MIT AND Apache-2.0 AND BSD-3-Clause AND CC-BY-NC-4.0 AND LicenseRef-NVIDIA-Source-Code-License"
+license-files = ["LICENSE", "THIRD_PARTY_LICENSES.md", "src/stereo_matching/models/*/LICENSE*"]
 classifiers = [
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.10",

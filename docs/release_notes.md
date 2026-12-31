@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Licensing
+
+- Ship each bundled model's upstream licence. **FoundationStereo and S2M2 are
+  non-commercial only**, which earlier releases did not say.
+
 ## v0.3.0 - 2026-12-31
 
 ### Added
