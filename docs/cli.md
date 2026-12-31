@@ -8,8 +8,10 @@ stereo-matching --help
 ```
 
 The implemented commands are `predict`, `list-models`, `info`, `export`, and
-`quantize-onnx`. An `evaluate` parser is present as a reserved interface, but
-evaluation is not implemented in the current package.
+`quantize-onnx`, `evaluate` and `video`.
+
+Commands that load a model accept `--trust-checkpoint` for a local file that
+needs unsafe unpickling (it lets the file run code).
 
 ## Global options
 
@@ -174,21 +176,28 @@ stereo-matching quantize-onnx \
 Verification is enabled by default because dynamic quantization accuracy is
 model-dependent. See [quantization.md](quantization.md).
 
-## `evaluate` status
-
-The following interface is reserved:
+## `evaluate`
 
 ```bash
 stereo-matching evaluate \
-    (--model VARIANT_ID | --checkpoint PATH) \
-    --dataset NAME \
-    --data-root PATH \
-    [--split val] \
-    [--batch-size 1]
+    --model raft-stereo \
+    --dataset kitti_2015 \
+    --data-root /data/kitti2015 \
+    [--num-samples 20] [--split train] [--iters 32] [--json]
 ```
 
-Running it currently exits because `stereo_matching.evaluation` is not included.
-Use the custom evaluation loop in [evaluation.md](evaluation.md) instead.
+`--data-root` may be omitted for `middlebury_2014`, which is downloaded. See
+[evaluation.md](evaluation.md).
+
+## `video`
+
+```bash
+stereo-matching video --model raft-stereo --left left.mp4 --right right.mp4 --output out.mp4
+stereo-matching video --model raft-stereo --input packed.mp4 --layout sbs --output out.mp4
+    [--temporal-smoothing 0.5] [--max-frames 100] [--disparity-only] [--colormap turbo]
+```
+
+See [video.md](video.md).
 
 ## Demo scripts
 

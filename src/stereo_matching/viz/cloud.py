@@ -1,32 +1,4 @@
-"""
-stereo_matching.viz — 3D point cloud visualization of StereoOutput.
-
-Usage::
-
-    from stereo_matching import pipeline, viz
-    import numpy as np
-    from PIL import Image
-
-    pipe = pipeline("stereo-matching", model="raft-stereo")
-    result = pipe("left.png", "right.png", focal_length=721.5, baseline=0.54)
-
-    left_img = np.array(Image.open("left.png"))
-
-    # Interactive open3d window (requires: pip install stereo_matching[viz])
-    viz.point_cloud(result, image=left_img, focal_length=721.5, baseline=0.54)
-
-    # Matplotlib fallback — no open3d needed
-    viz.point_cloud(result, image=left_img, focal_length=721.5, baseline=0.54,
-                    backend="matplotlib")
-
-    # Save to PLY — no extra dependencies
-    viz.point_cloud(result, image=left_img, focal_length=721.5, baseline=0.54,
-                    save_ply="scene.ply")
-
-    # Save to GLB (glTF 2.0 binary) — no extra dependencies
-    viz.point_cloud(result, image=left_img, focal_length=721.5, baseline=0.54,
-                    save_glb="scene.glb")
-"""
+"""Point clouds from a StereoOutput, with PLY and GLB export."""
 
 from __future__ import annotations
 
@@ -35,7 +7,7 @@ from typing import Optional
 
 import numpy as np
 
-from .output import StereoOutput
+from ..output import StereoOutput
 
 
 def point_cloud(
@@ -146,7 +118,7 @@ def point_cloud(
         img = np.asarray(image, dtype=np.float32)
         if img.ndim == 2:  # greyscale → RGB
             img = np.stack([img, img, img], axis=-1)
-        colors = (img / 255.0)[valid]
+        colors: np.ndarray = (img / 255.0)[valid]
     elif result.colored_disparity is not None:
         colors = (result.colored_disparity.astype(np.float32) / 255.0)[valid]
     else:
@@ -154,7 +126,7 @@ def point_cloud(
 
         cmap = matplotlib.colormaps.get_cmap("turbo")
         z_norm = np.clip(
-            (Z[valid] - Z[valid].min()) / (Z[valid].ptp() + 1e-6), 0.0, 1.0
+            (Z[valid] - Z[valid].min()) / (np.ptp(Z[valid]) + 1e-6), 0.0, 1.0
         )
         colors = cmap(z_norm)[:, :3].astype(np.float32)
 
@@ -183,7 +155,7 @@ def point_cloud(
         except ImportError as exc:
             raise ImportError(
                 "open3d is required for backend='open3d'. "
-                "Install it with:  pip install stereo_matching[viz]"
+                'Install it with:  pip install "stereo_matching[viz]"'
             ) from exc
 
         pcd = o3d.geometry.PointCloud()

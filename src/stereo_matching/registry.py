@@ -7,7 +7,7 @@ New models register themselves via:
 Auto classes use this registry to resolve model identifiers at runtime.
 """
 
-from typing import Dict, Optional, Type
+from typing import Callable, Dict, Optional, Type, Union
 
 
 class ModelRegistry:
@@ -23,14 +23,14 @@ class ModelRegistry:
 
     def __init__(self):
         self._configs: Dict[str, Type] = {}
-        self._models: Dict[str, Type] = {}
+        self._models: Dict[str, Union[Type, Callable[[], Type]]] = {}
         self._variant_to_type: Dict[str, str] = {}
 
     def register(
         self,
         model_type: str,
         config_cls: Type,
-        model_cls: Type,
+        model_cls: Union[Type, Callable[[], Type]],
         variant_ids: Optional[list] = None,
     ) -> None:
         """Register a model family.

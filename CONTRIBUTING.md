@@ -17,24 +17,26 @@ Run the checks used for pull requests:
 
 ```bash
 ruff check .
+ruff format --check .
 mypy src/stereo_matching
-pytest tests -m "not slow"
+pytest tests -m "not slow" --cov=stereo_matching
 python -m build
 twine check dist/*
 ```
 
-Ruff, the build, and the fast tests gate CI. Mypy is advisory while the
-existing annotation backlog is reduced.
+All of these gate CI, coverage must stay at or above the level in
+`pyproject.toml`, and publishing to PyPI runs the same checks first. mypy skips
+some error codes in the ported `modeling_*.py` network code only.
+
+Load checkpoints with `stereo_matching.loading.load_checkpoint` and
+`load_weights`; do not call `torch.load` with `weights_only=False` directly.
 
 The development extra includes ONNX and ONNX Runtime. Export or quantization
 changes should cover the two-input graph, ONNX Runtime verification, and both
 the Python API and CLI where applicable. Users who only need deployment tools
 can install the smaller `export` extra with `pip install -e ".[export]"`.
 
-The repository's documentation must describe implemented behavior. Dataset,
-evaluation, trainer, and loss APIs that are not present in `src/stereo_matching`
-should be labeled as reserved or shown as application-owned examples rather
-than documented as importable package features.
+The repository's documentation must describe implemented behavior.
 
 The slow tier downloads real pretrained weights and runs every registered
 variant. It is scheduled weekly and can also be started manually:

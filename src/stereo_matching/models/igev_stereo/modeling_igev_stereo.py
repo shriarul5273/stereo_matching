@@ -15,6 +15,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from ...loading import load_checkpoint, load_weights
 from ...modeling_utils import BaseStereoModel
 from .configuration_igev_stereo import IGEVStereoConfig, _IGEV_VARIANT_MAP
 
@@ -404,23 +405,28 @@ class _IGEVResidualBlock(nn.Module):
         if norm_fn == "group":
             self.norm1 = nn.GroupNorm(num_groups=num_groups, num_channels=planes)
             self.norm2 = nn.GroupNorm(num_groups=num_groups, num_channels=planes)
-            self.norm3 = nn.GroupNorm(num_groups=num_groups, num_channels=planes)
         elif norm_fn == "batch":
             self.norm1 = nn.BatchNorm2d(planes)
             self.norm2 = nn.BatchNorm2d(planes)
-            self.norm3 = nn.BatchNorm2d(planes)
         elif norm_fn == "instance":
             self.norm1 = nn.InstanceNorm2d(planes)
             self.norm2 = nn.InstanceNorm2d(planes)
-            self.norm3 = nn.InstanceNorm2d(planes)
         else:
             self.norm1 = nn.Sequential()
             self.norm2 = nn.Sequential()
-            self.norm3 = nn.Sequential()
 
         if stride == 1 and in_planes == planes:
             self.downsample = None
         else:
+            norm_layers = {
+                "group": lambda: nn.GroupNorm(
+                    num_groups=max(planes // 8, 1), num_channels=planes
+                ),
+                "batch": lambda: nn.BatchNorm2d(planes),
+                "instance": lambda: nn.InstanceNorm2d(planes),
+            }
+            # Only created when used: checkpoints omit it for other blocks.
+            self.norm3 = norm_layers.get(norm_fn, nn.Sequential)()
             self.downsample = nn.Sequential(
                 nn.Conv2d(in_planes, planes, kernel_size=1, stride=stride), self.norm3
             )
@@ -1263,6 +1269,7 @@ class IGEVStereoModel(BaseStereoModel):
         device: str = "cpu",
         **kwargs: Any,
     ) -> "IGEVStereoModel":
+        trust_checkpoint = kwargs.pop("trust_checkpoint", False)
         if model_id in _IGEV_VARIANT_MAP:
             config = IGEVStereoConfig.from_variant(model_id)
             checkpoint_path = next(
@@ -1306,13 +1313,7 @@ class IGEVStereoModel(BaseStereoModel):
                 f"Use one of {list(_IGEV_VARIANT_MAP.keys())} or a local .pth file path."
             )
 
-        try:
-            raw = torch.load(checkpoint_path, map_location=device, weights_only=True)
-        except Exception:
-            logger.warning(
-                "weights_only=True failed for IGEV-Stereo; retrying with weights_only=False."
-            )
-            raw = torch.load(checkpoint_path, map_location=device, weights_only=False)
+        raw = load_checkpoint(checkpoint_path, device, trust_checkpoint)
 
         state_dict = _extract_state_dict(raw)
         model = cls(config)
@@ -1325,18 +1326,7 @@ class IGEVStereoModel(BaseStereoModel):
             )
             remapped_state_dict[remapped_key] = value
 
-        try:
-            model.load_state_dict(remapped_state_dict, strict=True)
-        except RuntimeError as exc:
-            logger.warning(
-                "strict=True load failed for IGEV-Stereo: %s\nRetrying with strict=False.",
-                exc,
-            )
-            incompatible = model.load_state_dict(remapped_state_dict, strict=False)
-            if incompatible.missing_keys:
-                logger.warning("Missing keys: %s", incompatible.missing_keys)
-            if incompatible.unexpected_keys:
-                logger.warning("Unexpected keys: %s", incompatible.unexpected_keys)
+        load_weights(model, remapped_state_dict)
 
         logger.info(
             "Loaded IGEVStereoModel (%s) from '%s'", config.variant, checkpoint_path

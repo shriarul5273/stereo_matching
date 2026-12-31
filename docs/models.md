@@ -4,11 +4,7 @@ All model families, registered variant IDs, configuration options, and citations
 
 The top-level package currently registers 8 model families and 31 variant IDs from `src/stereo_matching/models/`.
 
-All wrappers support inference through Auto Classes, `pipeline()`, and CLI
-prediction. “Training forward” below means the wrapper can be placed in
-training mode and produces tensors suitable for a custom PyTorch loop; the
-package does not currently include trainer or loss modules. See
-[training.md](training.md) for the exact scope.
+For fine-tuning, see [training.md](training.md).
 
 | Family | Registered IDs | Weight source | Local `.pth` loading |
 |---|---|---|---|

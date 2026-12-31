@@ -20,6 +20,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from ...loading import load_checkpoint, load_weights
 from ...modeling_utils import BaseStereoModel
 from .configuration_raft_stereo import (
     RaftStereoConfig,
@@ -1036,6 +1037,8 @@ class RaftStereoModel(BaseStereoModel):
         """
         import os
 
+        trust_checkpoint = kwargs.pop("trust_checkpoint", False)
+
         # 1. Resolve variant → config
         if model_id in _RAFT_VARIANT_MAP:
             config = RaftStereoConfig.from_variant(model_id)
@@ -1072,17 +1075,7 @@ class RaftStereoModel(BaseStereoModel):
         model = cls(config)
 
         # 4. Load state dict
-        try:
-            state_dict = torch.load(
-                checkpoint_path, map_location=device, weights_only=True
-            )
-        except Exception:
-            logger.warning(
-                "weights_only=True failed; retrying with weights_only=False (legacy checkpoint)."
-            )
-            state_dict = torch.load(
-                checkpoint_path, map_location=device, weights_only=False
-            )
+        state_dict = load_checkpoint(checkpoint_path, device, trust_checkpoint)
 
         # Unwrap nested dicts (e.g. {"model": state_dict})
         if (
@@ -1103,22 +1096,8 @@ class RaftStereoModel(BaseStereoModel):
             # Prefix with "net." since we wrap as self.net
             new_state_dict[f"net.{new_key}"] = v
 
-        # 6. Load — try strict first, fall back to non-strict
-        missing, unexpected = [], []
-        try:
-            incompatible = model.load_state_dict(new_state_dict, strict=True)
-        except RuntimeError as exc:
-            logger.warning(
-                f"strict=True load failed: {exc}\nRetrying with strict=False."
-            )
-            incompatible = model.load_state_dict(new_state_dict, strict=False)
-            missing = incompatible.missing_keys
-            unexpected = incompatible.unexpected_keys
-
-        if missing:
-            logger.warning(f"Missing keys in checkpoint: {missing}")
-        if unexpected:
-            logger.warning(f"Unexpected keys in checkpoint: {unexpected}")
+        # 6. Load
+        load_weights(model, new_state_dict)
 
         logger.info(
             f"Loaded RaftStereoModel ({config.variant}) from '{checkpoint_path}'"

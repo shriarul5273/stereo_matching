@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import logging
 import os
+from typing import Optional
 
 import numpy as np
 import torch
@@ -24,6 +25,7 @@ import torch.nn.functional as F
 import torchvision
 import torch.backends.cudnn as cudnn
 
+from ...loading import load_checkpoint, load_weights
 from ...modeling_utils import BaseStereoModel
 from .configuration_foundation_stereo import (
     FoundationStereoConfig,
@@ -2094,6 +2096,9 @@ class FoundationStereoModel(BaseStereoModel):
         super().__init__(config)
         self.net = _FS_Net(_config_to_fs_args(config))
 
+    def _backbone_module(self):
+        return self.net.feature
+
     def forward(self, left: torch.Tensor, right: torch.Tensor):
         """
         Args:
@@ -2127,31 +2132,18 @@ class FoundationStereoModel(BaseStereoModel):
     def _load_pretrained_weights(
         cls, model_id: str, device: str = "cpu", for_training: bool = False, **kwargs
     ) -> "FoundationStereoModel":
+        trust_checkpoint = kwargs.pop("trust_checkpoint", False)
         _GDRIVE_URL = (
             "https://drive.google.com/drive/folders/1VhPebc_mMxWKccrv7pdQLTvXYVcLYpsf"
         )
         _CKPT_FNAME = "model_best_bp2.pth"
         _VARIANT_DIR = {"standard": "11-33-40", "large": "23-51-11"}
 
-        def _read_ckpt(path: str) -> dict:
+        def _read_ckpt(path: str, digest: Optional[str] = None) -> dict:
             """Load .pth and return a flat state dict (handles nested {'model': ...} format)."""
-            try:
-                raw = torch.load(path, map_location=device, weights_only=True)
-            except Exception:
-                raw = torch.load(path, map_location=device, weights_only=False)
+            raw = load_checkpoint(path, device, trust_checkpoint, sha256=digest)
             sd = raw["model"] if (isinstance(raw, dict) and "model" in raw) else raw
             return {f"net.{k.removeprefix('module.')}": v for k, v in sd.items()}
-
-        def _apply_state(model, new_sd: dict) -> None:
-            try:
-                model.load_state_dict(new_sd, strict=True)
-            except RuntimeError as exc:
-                logger.warning("strict=True failed: %s\nRetrying strict=False.", exc)
-                incompatible = model.load_state_dict(new_sd, strict=False)
-                if incompatible.missing_keys:
-                    logger.warning("Missing keys: %s", incompatible.missing_keys)
-                if incompatible.unexpected_keys:
-                    logger.warning("Unexpected keys: %s", incompatible.unexpected_keys)
 
         # ── registered variant ID (e.g. "foundation-stereo") ─────────────────
         if model_id in _FS_VARIANT_MAP:
@@ -2197,7 +2189,7 @@ class FoundationStereoModel(BaseStereoModel):
                 )
 
             model = cls(config)
-            _apply_state(model, _read_ckpt(cache_path))
+            load_weights(model, _read_ckpt(cache_path, config.checkpoint_sha256))
             logger.info("Loaded FoundationStereoModel (%s).", config.variant)
             return model.to(device).eval()
 
@@ -2206,7 +2198,7 @@ class FoundationStereoModel(BaseStereoModel):
             variant = kwargs.pop("variant", "standard")
             config = FoundationStereoConfig(variant=variant, **kwargs)
             model = cls(config)
-            _apply_state(model, _read_ckpt(model_id))
+            load_weights(model, _read_ckpt(model_id, config.checkpoint_sha256))
             logger.info(
                 "Loaded FoundationStereoModel (%s) from '%s'.", config.variant, model_id
             )

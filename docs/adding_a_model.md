@@ -87,6 +87,7 @@ import logging
 import torch
 import torch.nn as nn
 
+from ...loading import load_checkpoint, load_weights
 from ...modeling_utils import BaseStereoModel
 from .configuration_my_model import MyModelConfig, _MY_MODEL_VARIANT_MAP
 
@@ -149,6 +150,7 @@ class MyModel(BaseStereoModel):
     ):
         import os
 
+        trust_checkpoint = kwargs.pop("trust_checkpoint", False)
         if model_id in _MY_MODEL_VARIANT_MAP:
             config = MyModelConfig.from_variant(model_id)
             checkpoint_path = None
@@ -168,14 +170,7 @@ class MyModel(BaseStereoModel):
 
         model = cls(config)
 
-        try:
-            state_dict = torch.load(
-                checkpoint_path, map_location=device, weights_only=True
-            )
-        except Exception:
-            state_dict = torch.load(
-                checkpoint_path, map_location=device, weights_only=False
-            )
+        state_dict = load_checkpoint(checkpoint_path, device, trust_checkpoint)
 
         # Strip DataParallel prefix, add wrapper prefix
         new_sd = {}
@@ -183,15 +178,7 @@ class MyModel(BaseStereoModel):
             k = k[len("module.") :] if k.startswith("module.") else k
             new_sd[f"net.{k}"] = v
 
-        try:
-            model.load_state_dict(new_sd, strict=True)
-        except RuntimeError as exc:
-            logger.warning(f"strict=True failed: {exc}\nRetrying with strict=False.")
-            incompatible = model.load_state_dict(new_sd, strict=False)
-            if incompatible.missing_keys:
-                logger.warning(f"Missing keys: {incompatible.missing_keys}")
-            if incompatible.unexpected_keys:
-                logger.warning(f"Unexpected keys: {incompatible.unexpected_keys}")
+        load_weights(model, new_sd)  # raises on any unexplained mismatch
 
         logger.info(f"Loaded MyModel ({config.variant}) from '{checkpoint_path}'")
         return model

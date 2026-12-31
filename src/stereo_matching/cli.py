@@ -7,7 +7,8 @@ Currently supports:
   - predict
   - export
   - quantize-onnx
-  - evaluate (guarded; requires the evaluation package to exist)
+  - evaluate
+  - video
 """
 
 from __future__ import annotations
@@ -15,8 +16,9 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
-from typing import Any, Iterable, Optional
+from typing import Any, Iterable, Optional, cast
 
+from .output import StereoOutput
 from .registry import MODEL_REGISTRY
 
 
@@ -29,6 +31,8 @@ def _model_kwargs(args: argparse.Namespace) -> dict[str, Any]:
     variant = getattr(args, "variant", None)
     if variant:
         kwargs["variant"] = variant
+    if getattr(args, "trust_checkpoint", False):
+        kwargs["trust_checkpoint"] = True
     return kwargs
 
 
@@ -159,7 +163,7 @@ def cmd_predict(args: argparse.Namespace) -> int:
     with torch.no_grad():
         disparity_raw = model(left_t, right_t)
 
-    result = processor.postprocess(
+    output = processor.postprocess(
         disparity_raw,
         inputs["original_sizes"],
         colorize=True,
@@ -167,6 +171,7 @@ def cmd_predict(args: argparse.Namespace) -> int:
         focal_length=args.focal_length,
         baseline=args.baseline,
     )
+    result = cast(StereoOutput, output)  # one input pair gives one output
 
     disp = result.disparity
     _print(
@@ -191,30 +196,58 @@ def cmd_predict(args: argparse.Namespace) -> int:
 
 
 def cmd_evaluate(args: argparse.Namespace) -> int:
-    try:
-        from .evaluation import evaluate as evaluate_fn
-    except Exception as exc:
-        raise SystemExit(
-            "The evaluate command is not available in this build because "
-            "`stereo_matching.evaluation` is missing."
-        ) from exc
+    from .evaluation import evaluate
 
     model = _load_model(args)
-    results = evaluate_fn(
-        model=model,
-        dataset=args.dataset,
+    results = evaluate(
+        model,
+        args.dataset,
         split=args.split,
         dataset_root=args.data_root,
-        batch_size=args.batch_size,
         device=args.device,
+        num_samples=args.num_samples,
     )
 
     if args.json:
         print(json.dumps(results, indent=2))
     else:
         print("Evaluation results:")
-        for key in sorted(results.keys()):
-            print(f"  {key}: {results[key]}")
+        for key, value in results.items():
+            print(f"  {key}: {value}")
+    return 0
+
+
+def cmd_video(args: argparse.Namespace) -> int:
+    from .pipeline_utils import StereoPipeline
+    from .processing_utils import StereoProcessor
+    from .video import process_video
+
+    if (args.input is None) == (args.left is None or args.right is None):
+        raise SystemExit("Pass either --left and --right, or --input with --layout.")
+    if args.input is not None and args.layout is None:
+        raise SystemExit("--input needs --layout sbs or tab.")
+
+    def _source(value: str):
+        return int(value) if value.isdigit() else value  # digits select a webcam
+
+    source = (
+        _source(args.input)
+        if args.input is not None
+        else (_source(args.left), _source(args.right))
+    )
+    model = _load_model(args)
+    pipe = StereoPipeline(model, StereoProcessor(model.config), device=args.device)
+    frames = process_video(
+        pipe,
+        source,
+        args.output,
+        colormap=args.colormap,
+        side_by_side=not args.disparity_only,
+        temporal_smoothing=args.temporal_smoothing,
+        stereo_layout=args.layout,
+        max_frames=args.max_frames,
+    )
+    _print(f"Wrote {frames} frames to {Path(args.output).resolve()}", quiet=args.quiet)
     return 0
 
 
@@ -297,6 +330,11 @@ def build_parser() -> argparse.ArgumentParser:
     info_parser.add_argument(
         "--json", action="store_true", help="Print the config as JSON."
     )
+    info_parser.add_argument(
+        "--trust-checkpoint",
+        action="store_true",
+        help="Allow a local checkpoint that needs unsafe unpickling (it can run code).",
+    )
     info_parser.set_defaults(func=cmd_info)
 
     predict_parser = subparsers.add_parser(
@@ -335,6 +373,11 @@ def build_parser() -> argparse.ArgumentParser:
     predict_parser.add_argument(
         "--no-save", action="store_true", help="Print stats only; do not write files."
     )
+    predict_parser.add_argument(
+        "--trust-checkpoint",
+        action="store_true",
+        help="Allow a local checkpoint that needs unsafe unpickling (it can run code).",
+    )
     predict_parser.set_defaults(func=cmd_predict)
 
     eval_parser = subparsers.add_parser(
@@ -348,19 +391,70 @@ def build_parser() -> argparse.ArgumentParser:
     )
     eval_parser.add_argument("--dataset", required=True, help="Dataset name.")
     eval_parser.add_argument(
-        "--data-root", required=True, help="Dataset root directory."
+        "--data-root",
+        default=None,
+        help="Dataset root (optional for middlebury_2014, which can be downloaded).",
     )
-    eval_parser.add_argument("--split", default="val", help="Dataset split.")
+    eval_parser.add_argument("--split", default="train", help="Dataset split.")
     eval_parser.add_argument(
         "--iters", type=int, default=None, help="Override recurrent iteration count."
     )
     eval_parser.add_argument(
-        "--batch-size", type=int, default=1, help="Evaluation batch size."
+        "--num-samples", type=int, default=None, help="Evaluate the first N pairs."
     )
     eval_parser.add_argument(
         "--json", action="store_true", help="Print metrics as JSON."
     )
+    eval_parser.add_argument(
+        "--trust-checkpoint",
+        action="store_true",
+        help="Allow a local checkpoint that needs unsafe unpickling (it can run code).",
+    )
     eval_parser.set_defaults(func=cmd_evaluate)
+
+    video_parser = subparsers.add_parser(
+        "video", help="Run stereo matching on stereo video."
+    )
+    video_group = video_parser.add_mutually_exclusive_group(required=True)
+    video_group.add_argument("--model", help="Registered model variant ID.")
+    video_group.add_argument("--checkpoint", help="Path to a local checkpoint.")
+    video_parser.add_argument(
+        "--variant", default=None, help="Variant hint when using --checkpoint."
+    )
+    video_parser.add_argument("--left", help="Left video, frame glob or webcam index.")
+    video_parser.add_argument(
+        "--right", help="Right video, frame glob or webcam index."
+    )
+    video_parser.add_argument(
+        "--input", help="One packed stereo source (use with --layout)."
+    )
+    video_parser.add_argument(
+        "--layout", choices=["sbs", "tab"], help="Packing of --input."
+    )
+    video_parser.add_argument(
+        "--output", required=True, help="Output .mp4 or .avi path."
+    )
+    video_parser.add_argument(
+        "--iters", type=int, default=None, help="Override recurrent iteration count."
+    )
+    video_parser.add_argument(
+        "--colormap", default="turbo", help="Matplotlib colormap name."
+    )
+    video_parser.add_argument(
+        "--disparity-only", action="store_true", help="Omit the left view."
+    )
+    video_parser.add_argument(
+        "--temporal-smoothing", type=float, default=0.0, help="EMA weight in [0, 1)."
+    )
+    video_parser.add_argument(
+        "--max-frames", type=int, default=None, help="Stop after N frame pairs."
+    )
+    video_parser.add_argument(
+        "--trust-checkpoint",
+        action="store_true",
+        help="Allow a local checkpoint that needs unsafe unpickling (it can run code).",
+    )
+    video_parser.set_defaults(func=cmd_video)
 
     export_parser = subparsers.add_parser(
         "export", help="Export a registered model or local checkpoint to ONNX."
@@ -415,6 +509,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--verify",
         action="store_true",
         help="Compare ONNX output with PyTorch using ONNX Runtime CPU.",
+    )
+    export_parser.add_argument(
+        "--trust-checkpoint",
+        action="store_true",
+        help="Allow a local checkpoint that needs unsafe unpickling (it can run code).",
     )
     export_parser.set_defaults(func=cmd_export)
 

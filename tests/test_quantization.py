@@ -59,7 +59,13 @@ def test_int8_returns_new_cpu_model_and_preserves_original(model):
     assert result is not model
     assert next(result.parameters()).device.type == "cpu"
     assert torch.equal(next(model.parameters()), original)
-    assert "quantized" in type(result.head).__module__
+    # torchao swaps the weight tensor; older torch swaps the whole module.
+    assert (
+        "quantized" in type(result.head).__module__
+        or "Int8" in type(result.head.weight).__name__
+    )
+    sample = torch.randn(4, 4)
+    assert not torch.equal(result.head(sample), model.head(sample))
 
 
 def test_int8_forward(model):

@@ -61,12 +61,12 @@ INT8 behavior differs from FP16/BF16:
   spend most of their time in convolutions or correlation volumes may see
   little benefit.
 - No calibration dataset is required.
-- PyTorch’s eager dynamic quantization API is deprecated in favor of `torchao`.
-  It remains the compatibility path used here across the declared PyTorch
-  range, but may require migration in a future release.
+- On torch 2.11 and newer it uses `torchao`
+  (`pip install "stereo_matching[quantize]"`). On older torch it uses
+  `torch.ao.quantization`, because `torchao` can silently do nothing there.
 
 Do not pass this dynamic INT8 model to `export_onnx()`: the exporter does not
-support its `quantized::linear_dynamic` operators. Export the floating-point
+support dynamically quantized layers. Export the floating-point
 model first and then quantize the ONNX file.
 
 ## ONNX quantization

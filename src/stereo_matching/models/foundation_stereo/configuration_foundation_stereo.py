@@ -5,7 +5,9 @@ Inherits from BaseStereoConfig and maps to the args dict expected by the
 original FoundationStereo architecture.
 """
 
-from typing import Any, List, Optional
+from __future__ import annotations
+
+from typing import Any, Dict, List, Optional
 
 from ...configuration_utils import BaseStereoConfig
 
@@ -27,8 +29,15 @@ _FS_CKPT_DIRS = {
     "large": "23-51-11",
 }
 
+# Digests of the published checkpoints. They store omegaconf config objects,
+# which safe loading refuses, so these exact files are accepted by content.
+_FS_CKPT_SHA256 = {
+    "standard": "8d7850b9dc68d1366722a02a39745704b1db41471211be6abd93ef463727e6be",
+    "large": "60e79bde9c6a00acea551625ff814fe06e5a6806e2c0c9829baee248de87c5f1",
+}
+
 # Variant-specific config overrides
-_FS_VARIANT_CONFIGS = {
+_FS_VARIANT_CONFIGS: Dict[str, Dict[str, Any]] = {
     "standard": {
         "vit_size": "vits",
         "hidden_dims": [128, 128, 128],
@@ -40,7 +49,7 @@ _FS_VARIANT_CONFIGS = {
     },
     "large": {
         "vit_size": "vitl",
-        "hidden_dims": [192, 192, 192],
+        "hidden_dims": [128, 128, 128],
         "max_disp": 192,
         "n_gru_layers": 3,
         "corr_levels": 2,
@@ -114,6 +123,11 @@ class FoundationStereoConfig(BaseStereoConfig):
     def gdrive_url(self) -> str:
         """Google Drive folder URL for downloading FoundationStereo weights."""
         return _FS_GDRIVE_URL
+
+    @property
+    def checkpoint_sha256(self) -> str | None:
+        """Digest of the published checkpoint."""
+        return _FS_CKPT_SHA256.get(self.variant)
 
     @property
     def ckpt_dir(self) -> str:

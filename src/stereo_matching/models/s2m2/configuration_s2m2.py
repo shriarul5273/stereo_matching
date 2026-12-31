@@ -1,3 +1,5 @@
+from typing import Any, Dict
+
 from ...configuration_utils import BaseStereoConfig
 
 # Map from public variant ID → internal variant key
@@ -8,7 +10,7 @@ _S2M2_VARIANT_MAP = {
     "s2m2-xl": "XL",
 }
 
-_S2M2_VARIANT_CONFIGS = {
+_S2M2_VARIANT_CONFIGS: Dict[str, Dict[str, Any]] = {
     "S": {"feature_channels": 128, "num_transformer": 1, "checkpoint": "CH128NTR1.pth"},
     "M": {"feature_channels": 192, "num_transformer": 2, "checkpoint": "CH192NTR2.pth"},
     "L": {"feature_channels": 256, "num_transformer": 3, "checkpoint": "CH256NTR3.pth"},

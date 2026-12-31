@@ -59,6 +59,10 @@ ratio is preserved, bucket or pad differently shaped inputs before using
 
 ---
 
+For video, see [video.md](video.md).
+
+---
+
 ## `StereoOutput`
 
 ```python

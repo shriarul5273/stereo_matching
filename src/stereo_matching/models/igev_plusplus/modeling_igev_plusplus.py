@@ -16,6 +16,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from ...loading import load_checkpoint, load_weights
 from ...modeling_utils import BaseStereoModel
 from .configuration_igev_plusplus import IGEVPlusPlusConfig, _IGEV_PP_VARIANT_MAP
 
@@ -1260,6 +1261,7 @@ class IGEVPlusPlusModel(BaseStereoModel):
         device: str = "cpu",
         **kwargs: Any,
     ) -> "IGEVPlusPlusModel":
+        trust_checkpoint = kwargs.pop("trust_checkpoint", False)
         if model_id in _IGEV_PP_VARIANT_MAP:
             config = IGEVPlusPlusConfig.from_variant(model_id)
             checkpoint_path = next(
@@ -1303,13 +1305,7 @@ class IGEVPlusPlusModel(BaseStereoModel):
                 f"Use one of {list(_IGEV_PP_VARIANT_MAP.keys())} or a local .pth file path."
             )
 
-        try:
-            raw = torch.load(checkpoint_path, map_location=device, weights_only=True)
-        except Exception:
-            logger.warning(
-                "weights_only=True failed for IGEV++; retrying with weights_only=False."
-            )
-            raw = torch.load(checkpoint_path, map_location=device, weights_only=False)
+        raw = load_checkpoint(checkpoint_path, device, trust_checkpoint)
 
         state_dict = _extract_state_dict(raw)
         model = cls(config)
@@ -1322,18 +1318,7 @@ class IGEVPlusPlusModel(BaseStereoModel):
             )
             remapped_state_dict[remapped_key] = value
 
-        try:
-            model.load_state_dict(remapped_state_dict, strict=True)
-        except RuntimeError as exc:
-            logger.warning(
-                "strict=True load failed for IGEV++: %s\nRetrying with strict=False.",
-                exc,
-            )
-            incompatible = model.load_state_dict(remapped_state_dict, strict=False)
-            if incompatible.missing_keys:
-                logger.warning("Missing keys: %s", incompatible.missing_keys)
-            if incompatible.unexpected_keys:
-                logger.warning("Unexpected keys: %s", incompatible.unexpected_keys)
+        load_weights(model, remapped_state_dict)
 
         logger.info(
             "Loaded IGEVPlusPlusModel (%s) from '%s'", config.variant, checkpoint_path

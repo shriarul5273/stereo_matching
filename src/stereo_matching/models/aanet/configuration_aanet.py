@@ -2,6 +2,8 @@
 AANetConfig — Configuration for AANet models.
 """
 
+from __future__ import annotations
+
 from typing import Any
 
 from ...configuration_utils import BaseStereoConfig
@@ -18,9 +20,16 @@ _AANET_HUB_REPO_ID = "shriarul5273/AANet"
 
 # Local filename used when caching the downloaded checkpoint.
 _AANET_CHECKPOINT_FILES = {
-    "kitti15": "aanet_kitti15.pth",
-    "kitti12": "aanet_kitti12.pth",
-    "sceneflow": "aanet_sceneflow.pth",
+    "kitti15": "aanet_kitti15-fb2a0d23.pth",
+    "kitti12": "aanet_kitti12-e20bb24d.pth",
+    "sceneflow": "aanet_sceneflow-5aa5a24e.pth",
+}
+
+
+_AANET_CHECKPOINT_SHA256 = {
+    "kitti15": "fb2a0d2321f93e47238916015004f12b6b9c230d38a5d9f6b7842579da6aad68",
+    "kitti12": "e20bb24dd4281d079e9c32bc1b7a8d38368d1ddb92306576a1aa73faac7e1467",
+    "sceneflow": "5aa5a24e2ba8936ef527905f088c21d1dcd813fe43d320f977ced90b54b1eb62",
 }
 
 
@@ -83,6 +92,11 @@ class AANetConfig(BaseStereoConfig):
     def checkpoint_filename(self) -> str:
         """Local filename used when caching the downloaded checkpoint."""
         return _AANET_CHECKPOINT_FILES.get(self.variant, "aanet.pth")
+
+    @property
+    def checkpoint_sha256(self) -> str | None:
+        """Digest of the published checkpoint."""
+        return _AANET_CHECKPOINT_SHA256.get(self.variant)
 
     # ------------------------------------------------------------------
     # Kept for interface compatibility with BaseStereoModel/AutoClasses.

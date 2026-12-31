@@ -34,6 +34,7 @@ import torch.nn.functional as F
 import torch.utils.checkpoint as cp
 from torch import Tensor
 
+from ...loading import load_checkpoint, load_weights
 from ...modeling_utils import BaseStereoModel
 from .configuration_s2m2 import S2M2Config
 
@@ -1222,6 +1223,7 @@ class S2M2Model(BaseStereoModel):
     def _load_pretrained_weights(
         cls, model_id: str, device: str = "cpu", for_training: bool = False, **kwargs
     ):
+        trust_checkpoint = kwargs.pop("trust_checkpoint", False)
         if os.path.isfile(model_id):
             ckpt_path = model_id
             variant = kwargs.get("variant")
@@ -1264,10 +1266,7 @@ class S2M2Model(BaseStereoModel):
 
         model = cls(cfg)
 
-        try:
-            checkpoint = torch.load(ckpt_path, map_location="cpu", weights_only=True)
-        except Exception:
-            checkpoint = torch.load(ckpt_path, map_location="cpu", weights_only=False)
+        checkpoint = load_checkpoint(ckpt_path, "cpu", trust_checkpoint)
 
         # S2M2 checkpoints store weights under "state_dict" key
         if isinstance(checkpoint, dict) and "state_dict" in checkpoint:
@@ -1292,31 +1291,9 @@ class S2M2Model(BaseStereoModel):
         state_dict = remapped
 
         # Keys known to exist in older checkpoints but removed in the UNet-based release.
-        # Silently discard them instead of logging warnings.
         _KNOWN_REMOVED_PREFIXES = ("net.feature_flow_attn.",)
 
-        # Shape-skipping load (replicates my_load_state_dict logic)
-        model_state = model.state_dict()
-        filtered = {}
-        for k, v in state_dict.items():
-            if any(k.startswith(p) for p in _KNOWN_REMOVED_PREFIXES):
-                continue
-            if k in model_state:
-                if v.shape != model_state[k].shape:
-                    logger.warning(
-                        "Skip loading parameter: %s, required shape: %s, loaded shape: %s",
-                        k,
-                        model_state[k].shape,
-                        v.shape,
-                    )
-                else:
-                    filtered[k] = v
-            else:
-                logger.warning("Unexpected key in checkpoint: %s", k)
-
-        missing, unexpected = model.load_state_dict(filtered, strict=False)
-        if missing:
-            logger.warning("Missing keys (%d): %s ...", len(missing), missing[:5])
+        load_weights(model, state_dict, allow_unexpected=_KNOWN_REMOVED_PREFIXES)
 
         logger.info("Loaded S2M2 (%s) from '%s'", cfg.variant, ckpt_path)
         model = model.to(device)

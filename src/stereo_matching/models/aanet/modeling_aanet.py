@@ -33,6 +33,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torch.nn.modules.utils import _pair
 
+from ...loading import load_checkpoint, load_weights
 from ...modeling_utils import BaseStereoModel
 from .configuration_aanet import AANetConfig
 
@@ -1145,6 +1146,8 @@ class AANetModel(BaseStereoModel):
     def _load_pretrained_weights(cls, model_id: str, device: str = "cpu", **kwargs):
         from huggingface_hub import hf_hub_download
 
+        trust_checkpoint = kwargs.pop("trust_checkpoint", False)
+
         config = AANetConfig.from_variant(model_id)
         model = cls(config)
         filename = config.checkpoint_filename
@@ -1162,7 +1165,11 @@ class AANetModel(BaseStereoModel):
                 f"Error: {exc}"
             ) from exc
 
-        state_dict = torch.load(ckpt_path, map_location="cpu", weights_only=True)
+        # These files predate torch's zip format, which safe loading refuses, so
+        # the exact published bytes are accepted by digest.
+        state_dict = load_checkpoint(
+            ckpt_path, "cpu", trust_checkpoint, sha256=config.checkpoint_sha256
+        )
         if isinstance(state_dict, dict) and "state_dict" in state_dict:
             state_dict = state_dict["state_dict"]
 
@@ -1170,12 +1177,6 @@ class AANetModel(BaseStereoModel):
         # Prefix with "net." because our wrapper stores the network as self.net.
         state_dict = {"net." + k: v for k, v in state_dict.items()}
 
-        missing, unexpected = model.load_state_dict(state_dict, strict=True)
-        if missing:
-            logger.warning("Missing keys (%d): %s …", len(missing), missing[:3])
-        if unexpected:
-            logger.warning(
-                "Unexpected keys (%d): %s …", len(unexpected), unexpected[:3]
-            )
+        load_weights(model, state_dict)
 
         return model

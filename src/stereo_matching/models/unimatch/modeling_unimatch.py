@@ -13,6 +13,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torch.nn.modules.utils import _pair
 
+from ...loading import load_checkpoint, load_weights
 from ...modeling_utils import BaseStereoModel
 from .configuration_unimatch import UniMatchConfig, _UNIMATCH_VARIANT_MAP
 
@@ -1178,6 +1179,7 @@ class UniMatchModel(BaseStereoModel):
         device: str = "cpu",
         **kwargs: Any,
     ) -> "UniMatchModel":
+        trust_checkpoint = kwargs.pop("trust_checkpoint", False)
         if model_id in _UNIMATCH_VARIANT_MAP:
             config = UniMatchConfig.from_variant(model_id)
             checkpoint_path = None
@@ -1193,13 +1195,11 @@ class UniMatchModel(BaseStereoModel):
 
         if checkpoint_path is None:
             try:
-                raw = torch.hub.load_state_dict_from_url(
-                    config.checkpoint_url,
-                    model_dir=os.path.expanduser("~/.cache/stereo_matching/unimatch"),
-                    map_location=device,
-                    progress=True,
-                    file_name=config.checkpoint_filename,
-                )
+                cache_dir = os.path.expanduser("~/.cache/stereo_matching/unimatch")
+                downloaded = os.path.join(cache_dir, config.checkpoint_filename)
+                if not os.path.isfile(downloaded):
+                    os.makedirs(cache_dir, exist_ok=True)
+                    torch.hub.download_url_to_file(config.checkpoint_url, downloaded)
             except Exception as exc:
                 raise RuntimeError(
                     f"Could not download UniMatch checkpoint for '{model_id}'.\n"
@@ -1207,15 +1207,9 @@ class UniMatchModel(BaseStereoModel):
                     f"Error: {exc}"
                 ) from exc
         else:
-            try:
-                raw = torch.load(
-                    checkpoint_path, map_location=device, weights_only=True
-                )
-            except Exception:
-                raw = torch.load(
-                    checkpoint_path, map_location=device, weights_only=False
-                )
+            downloaded = checkpoint_path
 
+        raw = load_checkpoint(downloaded, device, trust_checkpoint)
         state_dict = _extract_state_dict(raw)
         model = cls(config)
 
@@ -1224,18 +1218,7 @@ class UniMatchModel(BaseStereoModel):
             key = key[len("module.") :] if key.startswith("module.") else key
             new_state_dict[f"net.{key}"] = value
 
-        try:
-            model.load_state_dict(new_state_dict, strict=True)
-        except RuntimeError as exc:
-            logger.warning(
-                "strict=True load failed for UniMatch: %s\nRetrying with strict=False.",
-                exc,
-            )
-            incompatible = model.load_state_dict(new_state_dict, strict=False)
-            if incompatible.missing_keys:
-                logger.warning("Missing keys: %s", incompatible.missing_keys)
-            if incompatible.unexpected_keys:
-                logger.warning("Unexpected keys: %s", incompatible.unexpected_keys)
+        load_weights(model, new_state_dict)
 
         source = checkpoint_path or config.checkpoint_url
         logger.info("Loaded UniMatchModel (%s) from '%s'", config.variant, source)

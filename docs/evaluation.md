@@ -1,111 +1,69 @@
 # Evaluation
 
-The current package does not include a `stereo_matching.evaluation` module or
-built-in benchmark dataset loaders. The CLI exposes an `evaluate` placeholder,
-but it exits with an explanatory error until that module is implemented.
-
-Use the inference pipeline with your own dataset reader and metric code. This
-page defines the common metrics and the scale handling required for a correct
-evaluation.
-
 ## Metrics
 
-### EPE — End-Point Error
+| Name | Definition over valid pixels |
+|---|---|
+| `epe` | mean absolute disparity error, px |
+| `bad1`, `bad2`, `bad3` | fraction with error above 1, 2, 3 px |
+| `d1` | fraction with error above 3 px **and** above 5 % of the true disparity |
 
-Average absolute disparity error over valid pixels:
+Fractions are in `[0, 1]`; multiply by 100 for benchmark percentages. Pixels are
+pooled across the whole dataset rather than averaged per image.
 
-```text
-EPE = mean(abs(prediction - ground_truth))
-```
+## Evaluate a model
 
-Lower is better; the unit is pixels.
-
-### D1 — Disparity outlier rate
-
-Percentage of valid pixels whose error exceeds both 3 pixels and 5% of the
-ground-truth magnitude:
-
-```text
-D1 = percentage(abs(error) > 3 and abs(error) / abs(ground_truth) > 0.05)
-```
-
-Lower is better. Check the benchmark protocol for whether to report all,
-non-occluded, foreground, or background pixels.
-
-### Bad-pixel rate
-
-Percentage of valid pixels whose absolute error exceeds a selected threshold:
-
-```text
-bad_Npx = percentage(abs(error) > N)
-```
-
-Values for `N = 1`, `2`, and `3` are commonly reported.
-
-## Reference NumPy implementation
+Each pair goes through the same preprocessing and postprocessing as
+`pipeline()` and is scored at the dataset's native resolution.
 
 ```python
-import numpy as np
+from stereo_matching import evaluate
 
-
-def stereo_metrics(prediction, ground_truth, valid=None):
-    prediction = np.asarray(prediction, dtype=np.float32)
-    ground_truth = np.asarray(ground_truth, dtype=np.float32)
-
-    if prediction.shape != ground_truth.shape:
-        raise ValueError(f"shape mismatch: {prediction.shape} != {ground_truth.shape}")
-
-    if valid is None:
-        valid = np.isfinite(ground_truth) & (ground_truth > 0)
-    else:
-        valid = np.asarray(valid, dtype=bool) & np.isfinite(ground_truth)
-
-    if not valid.any():
-        raise ValueError("sample contains no valid ground-truth pixels")
-
-    error = np.abs(prediction[valid] - ground_truth[valid])
-    target = np.abs(ground_truth[valid])
-    relative = error / np.maximum(target, 1e-6)
-
-    return {
-        "epe": float(error.mean()),
-        "d1": float(((error > 3.0) & (relative > 0.05)).mean() * 100.0),
-        "bad_1px": float((error > 1.0).mean() * 100.0),
-        "bad_2px": float((error > 2.0).mean() * 100.0),
-        "bad_3px": float((error > 3.0).mean() * 100.0),
-    }
+metrics = evaluate("raft-stereo", "middlebury_2014")
+metrics = evaluate(
+    "igev-stereo", "kitti_2015", dataset_root="/data/kitti2015", num_samples=20
+)
 ```
 
-## Evaluation loop
+`model` may also be a loaded model, and `dataset` a
+[dataset instance](data.md). A dataset's transform is not applied.
+
+```bash
+stereo-matching evaluate --model raft-stereo --dataset middlebury_2014 --json
+```
+
+## Compare models
 
 ```python
-from stereo_matching import pipeline
+from stereo_matching import compare
 
-matcher = pipeline("stereo-matching", model="raft-stereo", device="cuda")
-
-sample_metrics = []
-for left, right, ground_truth, valid_mask in dataset:
-    result = matcher(left, right, colorize=False)
-    sample_metrics.append(stereo_metrics(result.disparity, ground_truth, valid_mask))
+compare(["raft-stereo", "igev-stereo", "s2m2"], "middlebury_2014")
 ```
 
-Aggregate metrics according to the benchmark protocol. Averaging per-image
-scores and computing one global pixel-weighted score are not equivalent.
+This prints a table and returns `{model: metrics}`. A model that fails to load
+or run is logged and reported as NaN.
 
-## Scale and validity requirements
+## Latency
 
-- `StereoProcessor.postprocess()` returns disparity at the original left-image
-  resolution and restores horizontal pixel scale.
-- Compare against ground truth in the same resolution and pixel units.
-- Use the official validity and occlusion masks for the dataset.
-- Do not include colorized disparity or metric depth in disparity metrics.
-- When padding or cropping inputs externally, undo that transform before
-  comparison.
+```python
+from stereo_matching import profile_latency
 
-## CLI status
+profile_latency("raft-stereo-realtime", input_height=384, input_width=640)
+```
 
-`stereo-matching evaluate --help` documents the reserved command shape. Running
-the command currently reports that `stereo_matching.evaluation` is missing. Do
-not build automation around this placeholder yet.
+Returns mean, percentile and throughput figures for the forward pass, plus peak
+memory on CUDA.
 
-Dataset integration guidance is available in [data.md](data.md).
+## Accumulating your own predictions
+
+```python
+from stereo_matching import StereoEvaluator
+
+evaluator = StereoEvaluator()
+for prediction, target, valid in my_batches:
+    evaluator.update(prediction, target, valid)
+print(evaluator.compute())
+```
+
+The bundled numbers are not official benchmark submissions: benchmarks apply
+their own masks, resolutions and averaging.

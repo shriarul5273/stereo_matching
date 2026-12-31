@@ -5,7 +5,7 @@ Inherits from BaseStereoConfig and maps to the original argparse namespace
 used by the RAFT-Stereo codebase.
 """
 
-from typing import Any, List, Optional
+from typing import Any, Dict, List, Optional
 
 from ...configuration_utils import BaseStereoConfig
 
@@ -35,7 +35,7 @@ _RAFT_CHECKPOINT_FILES = {
 }
 
 # Variant-specific config overrides
-_RAFT_VARIANT_CONFIGS = {
+_RAFT_VARIANT_CONFIGS: Dict[str, Dict[str, Any]] = {
     "standard": {},
     "middlebury": {"slow_fast_gru": True},
     "eth3d": {},
