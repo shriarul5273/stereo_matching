@@ -14,7 +14,7 @@
 
 ---
 
-`stereo_matching` provides a single, consistent API across **8 model families and 31 registered variant IDs**. You can swap RAFT-Stereo, CREStereo, AANet, FoundationStereo, IGEV-Stereo, IGEV++, S2M2, and UniMatch without rewriting your preprocessing or postprocessing code.
+`stereo_matching` provides a single, consistent API across **9 model families and 36 registered variant IDs**. You can swap RAFT-Stereo, CREStereo, AANet, FoundationStereo, IGEV-Stereo, IGEV++, S2M2, UniMatch, and Lite Any Stereo V2 without rewriting your preprocessing or postprocessing code.
 
 It is built around the practical stereo workflow: run inference with one line, inspect models from the CLI, and turn calibrated disparity into depth maps and point clouds with the same library.
 
@@ -107,7 +107,7 @@ or export a two-input ONNX graph and quantize it with ONNX Runtime.
 
 ## Supported Models
 
-8 model families - 31 registered IDs - see [docs/models.md](docs/models.md) for the full list and per-variant notes.
+9 model families - 36 registered IDs - see [docs/models.md](docs/models.md) for the full list and per-variant notes.
 
 All families support `pipeline()`, Auto Classes, and CLI prediction.
 
@@ -123,6 +123,7 @@ FoundationStereo and S2M2 are **non-commercial only**; see [License](#license).
 | IGEV++ | 6 registered IDs (`igev-plusplus*`) |
 | S2M2 | `s2m2`, `s2m2-m`, `s2m2-l`, `s2m2-xl` |
 | UniMatch | 5 registered IDs (`unimatch*`) |
+| Lite Any Stereo V2 | `lite-any-stereo`, `lite-any-stereo-s`, `-m`, `-l`, `-h` |
 
 ---
 
@@ -278,7 +279,7 @@ slow workflow; see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Acknowledgments
 
-This library builds on the work of 8 stereo matching research families. See [docs/models.md#citations](docs/models.md#citations) for the citation block.
+This library builds on the work of 9 stereo matching research families. See [docs/models.md#citations](docs/models.md#citations) for the citation block.
 
 ## License
 
