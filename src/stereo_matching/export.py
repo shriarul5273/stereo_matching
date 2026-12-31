@@ -11,9 +11,9 @@ import torch
 
 logger = logging.getLogger(__name__)
 
-_ONNX_EXPORT_SUPPORTS_DYNAMO = "dynamo" in inspect.signature(
-    torch.onnx.export
-).parameters
+_ONNX_EXPORT_SUPPORTS_DYNAMO = (
+    "dynamo" in inspect.signature(torch.onnx.export).parameters
+)
 
 
 def _model_device_and_dtype(model: torch.nn.Module) -> tuple[torch.device, torch.dtype]:
@@ -161,9 +161,7 @@ def _verify_onnx_export(
     finally:
         torch.backends.cudnn.allow_tf32 = previous_tf32
 
-    session = ort.InferenceSession(
-        str(onnx_path), providers=["CPUExecutionProvider"]
-    )
+    session = ort.InferenceSession(str(onnx_path), providers=["CPUExecutionProvider"])
     inputs = {
         "left_values": left.detach().cpu().numpy(),
         "right_values": right.detach().cpu().numpy(),

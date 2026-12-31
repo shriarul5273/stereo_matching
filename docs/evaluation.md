@@ -86,9 +86,7 @@ matcher = pipeline("stereo-matching", model="raft-stereo", device="cuda")
 sample_metrics = []
 for left, right, ground_truth, valid_mask in dataset:
     result = matcher(left, right, colorize=False)
-    sample_metrics.append(
-        stereo_metrics(result.disparity, ground_truth, valid_mask)
-    )
+    sample_metrics.append(stereo_metrics(result.disparity, ground_truth, valid_mask))
 ```
 
 Aggregate metrics according to the benchmark protocol. Averaging per-image

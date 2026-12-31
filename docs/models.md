@@ -47,17 +47,17 @@ Hub: `shriarul5273/RAFT-Stereo`
 from stereo_matching.models.raft_stereo import RaftStereoConfig
 
 config = RaftStereoConfig(
-    variant="standard",        # "standard", "middlebury", "eth3d", or "realtime"
-    hidden_dims=[128,128,128], # GRU hidden dims per level
-    n_gru_layers=3,            # number of GRU levels
-    corr_levels=4,             # correlation pyramid levels
-    corr_radius=4,             # correlation search radius
-    n_downsample=2,            # feature downsampling factor
-    corr_implementation="reg", # "reg" (PyTorch) or "alt"
-    context_norm="batch",      # "batch", "instance", "group", or "none"
-    shared_backbone=False,     # share feature extractor across images
-    slow_fast_gru=False,       # slow/fast GRU update strategy
-    num_iters=32,              # recurrent iterations at inference
+    variant="standard",  # "standard", "middlebury", "eth3d", or "realtime"
+    hidden_dims=[128, 128, 128],  # GRU hidden dims per level
+    n_gru_layers=3,  # number of GRU levels
+    corr_levels=4,  # correlation pyramid levels
+    corr_radius=4,  # correlation search radius
+    n_downsample=2,  # feature downsampling factor
+    corr_implementation="reg",  # "reg" (PyTorch) or "alt"
+    context_norm="batch",  # "batch", "instance", "group", or "none"
+    shared_backbone=False,  # share feature extractor across images
+    slow_fast_gru=False,  # slow/fast GRU update strategy
+    num_iters=32,  # recurrent iterations at inference
 )
 ```
 
@@ -172,7 +172,7 @@ Architecture parameters (all variants share the same default):
 from stereo_matching.models.aanet import AANetConfig
 
 config = AANetConfig(
-    variant="kitti15",      # "kitti15", "kitti12", or "sceneflow"
+    variant="kitti15",  # "kitti15", "kitti12", or "sceneflow"
     max_disp=192,
     num_scales=3,
     num_fusions=6,
@@ -233,16 +233,16 @@ Weights: [Google Drive](https://drive.google.com/drive/folders/1VhPebc_mMxWKccrv
 from stereo_matching.models.foundation_stereo import FoundationStereoConfig
 
 config = FoundationStereoConfig(
-    variant="standard",          # "standard" or "large"
-    vit_size="vits",             # "vits", "vitb", or "vitl"
-    max_disp=192,                # maximum disparity
-    n_gru_layers=3,              # GRU refinement levels
-    corr_levels=2,               # geometry encoding pyramid levels
-    corr_radius=4,               # correlation search radius
-    n_downsample=2,              # feature encoder downsampling
-    hidden_dims=[128, 128, 128], # GRU hidden dims per level
-    mixed_precision=False,       # AMP
-    low_memory=False,            # reduce peak VRAM
+    variant="standard",  # "standard" or "large"
+    vit_size="vits",  # "vits", "vitb", or "vitl"
+    max_disp=192,  # maximum disparity
+    n_gru_layers=3,  # GRU refinement levels
+    corr_levels=2,  # geometry encoding pyramid levels
+    corr_radius=4,  # correlation search radius
+    n_downsample=2,  # feature encoder downsampling
+    hidden_dims=[128, 128, 128],  # GRU hidden dims per level
+    mixed_precision=False,  # AMP
+    low_memory=False,  # reduce peak VRAM
 )
 ```
 
@@ -364,7 +364,7 @@ refinement.
 from stereo_matching.models.igev_plusplus import IGEVPlusPlusConfig
 
 config = IGEVPlusPlusConfig(
-    variant="sceneflow",       # "sceneflow", "kitti2012", "kitti2015", "middlebury", or "eth3d"
+    variant="sceneflow",  # "sceneflow", "kitti2012", "kitti2015", "middlebury", or "eth3d"
     max_disp=768,
     s_disp_range=48,
     m_disp_range=96,
@@ -437,11 +437,11 @@ occlusion, and confidence.
 from stereo_matching.models.s2m2 import S2M2Config
 
 config = S2M2Config(
-    variant="S",            # "S", "M", "L", or "XL"
-    feature_channels=128,   # set automatically by from_variant()
-    num_transformer=1,      # set automatically by from_variant()
-    dim_expansion=1,        # fixed for all variants
-    refine_iter=3,          # local refinement iterations
+    variant="S",  # "S", "M", "L", or "XL"
+    feature_channels=128,  # set automatically by from_variant()
+    num_transformer=1,  # set automatically by from_variant()
+    dim_expansion=1,  # fixed for all variants
+    refine_iter=3,  # local refinement iterations
 )
 ```
 
@@ -451,9 +451,9 @@ config = S2M2Config(
 from stereo_matching.models.s2m2 import S2M2Model
 
 # From HuggingFace Hub (auto-download)
-model = S2M2Model.from_pretrained("s2m2",    device="cuda")
-model = S2M2Model.from_pretrained("s2m2-m",  device="cuda")
-model = S2M2Model.from_pretrained("s2m2-l",  device="cuda")
+model = S2M2Model.from_pretrained("s2m2", device="cuda")
+model = S2M2Model.from_pretrained("s2m2-m", device="cuda")
+model = S2M2Model.from_pretrained("s2m2-l", device="cuda")
 model = S2M2Model.from_pretrained("s2m2-xl", device="cuda")
 
 # From a local .pth checkpoint
@@ -508,7 +508,7 @@ Registered variants download with `torch.hub.load_state_dict_from_url()` and are
 from stereo_matching.models.unimatch import UniMatchConfig
 
 config = UniMatchConfig(
-    variant="mixdata",            # "mixdata", "sceneflow", "kitti15", or "middlebury"
+    variant="mixdata",  # "mixdata", "sceneflow", "kitti15", or "middlebury"
     feature_channels=128,
     upsample_factor=4,
     num_scales=2,

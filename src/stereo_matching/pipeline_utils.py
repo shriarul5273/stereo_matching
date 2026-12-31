@@ -122,9 +122,7 @@ class StereoPipeline:
                 model_dtype = parameter.dtype
                 break
 
-        left_tensor = torch.cat(lefts, dim=0).to(
-            device=self.device, dtype=model_dtype
-        )
+        left_tensor = torch.cat(lefts, dim=0).to(device=self.device, dtype=model_dtype)
         right_tensor = torch.cat(rights, dim=0).to(
             device=self.device, dtype=model_dtype
         )
@@ -160,7 +158,8 @@ class StereoPipeline:
                         left_tensor.shape[-1],
                     ),
                     "max_disparity": float(
-                        disparity.max().item() if isinstance(disparity, torch.Tensor)
+                        disparity.max().item()
+                        if isinstance(disparity, torch.Tensor)
                         else max(d.max().item() for d in disparity)
                     ),
                     "focal_length": focal_length,
@@ -196,10 +195,14 @@ def pipeline(
         Configured StereoPipeline.
     """
     if task != "stereo-matching":
-        raise ValueError(f"Unsupported task '{task}'. Only 'stereo-matching' is supported.")
+        raise ValueError(
+            f"Unsupported task '{task}'. Only 'stereo-matching' is supported."
+        )
 
     if model is None:
-        raise ValueError("You must specify a model identifier (e.g. model='raft-stereo').")
+        raise ValueError(
+            "You must specify a model identifier (e.g. model='raft-stereo')."
+        )
 
     from .models.auto import AutoStereoModel, AutoProcessor
 

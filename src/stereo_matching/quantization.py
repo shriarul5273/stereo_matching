@@ -124,7 +124,10 @@ def _ort_random_inputs(session) -> dict[str, Any]:
     inputs: dict[str, Any] = {}
     rng = np.random.default_rng(0)
     for metadata in session.get_inputs():
-        shape = [dimension if isinstance(dimension, int) else 1 for dimension in metadata.shape]
+        shape = [
+            dimension if isinstance(dimension, int) else 1
+            for dimension in metadata.shape
+        ]
         if metadata.type == "tensor(float16)":
             dtype = np.float16
         elif metadata.type == "tensor(float)":
@@ -181,6 +184,4 @@ def _verify_onnx_quantization(
             ),
         )
 
-    logger.info(
-        "ONNX quantization verified within atol=%s and rtol=%s", atol, rtol
-    )
+    logger.info("ONNX quantization verified within atol=%s and rtol=%s", atol, rtol)

@@ -27,6 +27,7 @@ Usage::
     viz.point_cloud(result, image=left_img, focal_length=721.5, baseline=0.54,
                     save_glb="scene.glb")
 """
+
 from __future__ import annotations
 
 import warnings
@@ -118,8 +119,7 @@ def point_cloud(
     # ------------------------------------------------------------------ #
     # 2. Build pixel grid and unproject to 3-D                            #
     # ------------------------------------------------------------------ #
-    us, vs = np.meshgrid(np.arange(W, dtype=np.float32),
-                          np.arange(H, dtype=np.float32))
+    us, vs = np.meshgrid(np.arange(W, dtype=np.float32), np.arange(H, dtype=np.float32))
     Z = depth.astype(np.float32)
 
     if focal_length is not None:
@@ -144,16 +144,18 @@ def point_cloud(
     # ------------------------------------------------------------------ #
     if image is not None:
         img = np.asarray(image, dtype=np.float32)
-        if img.ndim == 2:                           # greyscale → RGB
+        if img.ndim == 2:  # greyscale → RGB
             img = np.stack([img, img, img], axis=-1)
         colors = (img / 255.0)[valid]
     elif result.colored_disparity is not None:
         colors = (result.colored_disparity.astype(np.float32) / 255.0)[valid]
     else:
         import matplotlib
+
         cmap = matplotlib.colormaps.get_cmap("turbo")
-        z_norm = np.clip((Z[valid] - Z[valid].min()) /
-                         (Z[valid].ptp() + 1e-6), 0.0, 1.0)
+        z_norm = np.clip(
+            (Z[valid] - Z[valid].min()) / (Z[valid].ptp() + 1e-6), 0.0, 1.0
+        )
         colors = cmap(z_norm)[:, :3].astype(np.float32)
 
     # ------------------------------------------------------------------ #
@@ -195,8 +197,7 @@ def point_cloud(
         fig = plt.figure(figsize=(10, 7))
         ax = fig.add_subplot(111, projection="3d")
         # Swap Y↑ so the scene looks natural (Z into screen, Y up)
-        ax.scatter(pts[:, 0], pts[:, 2], -pts[:, 1],
-                   c=colors, s=0.3, linewidths=0)
+        ax.scatter(pts[:, 0], pts[:, 2], -pts[:, 1], c=colors, s=0.3, linewidths=0)
         ax.set_xlabel("X (m)" if metric and focal_length else "X (px)")
         ax.set_ylabel("Z (depth)")
         ax.set_zlabel("Y (m)" if metric and focal_length else "Y (px)")
@@ -254,12 +255,16 @@ def _write_glb(path: str, points: np.ndarray, colors: np.ndarray) -> None:
         "scene": 0,
         "scenes": [{"nodes": [0]}],
         "nodes": [{"mesh": 0}],
-        "meshes": [{
-            "primitives": [{
-                "attributes": {"POSITION": 0, "COLOR_0": 1},
-                "mode": 0,  # POINTS
-            }]
-        }],
+        "meshes": [
+            {
+                "primitives": [
+                    {
+                        "attributes": {"POSITION": 0, "COLOR_0": 1},
+                        "mode": 0,  # POINTS
+                    }
+                ]
+            }
+        ],
         "accessors": [
             {
                 "bufferView": 0,
@@ -277,8 +282,18 @@ def _write_glb(path: str, points: np.ndarray, colors: np.ndarray) -> None:
             },
         ],
         "bufferViews": [
-            {"buffer": 0, "byteOffset": 0,            "byteLength": pos_byte_len, "byteStride": stride},
-            {"buffer": 0, "byteOffset": pos_byte_len, "byteLength": col_byte_len, "byteStride": stride},
+            {
+                "buffer": 0,
+                "byteOffset": 0,
+                "byteLength": pos_byte_len,
+                "byteStride": stride,
+            },
+            {
+                "buffer": 0,
+                "byteOffset": pos_byte_len,
+                "byteLength": col_byte_len,
+                "byteStride": stride,
+            },
         ],
         "buffers": [{"byteLength": len(bin_data)}],
     }
@@ -290,13 +305,13 @@ def _write_glb(path: str, points: np.ndarray, colors: np.ndarray) -> None:
 
     # Chunk headers: length (uint32) + type (uint32)
     JSON_MAGIC = 0x4E4F534A  # "JSON"
-    BIN_MAGIC  = 0x004E4942  # "BIN\0"
+    BIN_MAGIC = 0x004E4942  # "BIN\0"
 
     json_chunk = struct.pack("<II", len(json_chunk_data), JSON_MAGIC) + json_chunk_data
-    bin_chunk  = struct.pack("<II", len(bin_chunk_data),  BIN_MAGIC)  + bin_chunk_data
+    bin_chunk = struct.pack("<II", len(bin_chunk_data), BIN_MAGIC) + bin_chunk_data
 
     total_len = 12 + len(json_chunk) + len(bin_chunk)
-    GLB_MAGIC   = 0x46546C67  # "glTF"
+    GLB_MAGIC = 0x46546C67  # "glTF"
     GLB_VERSION = 2
     header = struct.pack("<III", GLB_MAGIC, GLB_VERSION, total_len)
 
@@ -329,16 +344,23 @@ def _write_ply(path: str, points: np.ndarray, colors: np.ndarray) -> None:
     # Build interleaved vertex buffer in one numpy operation (avoids per-vertex
     # Python loop and hundreds-of-thousands of individual f.write() calls).
     pts_f32 = points.astype(np.float32)
-    vertex = np.zeros(n, dtype=[
-        ("x", "<f4"), ("y", "<f4"), ("z", "<f4"),
-        ("red", "u1"), ("green", "u1"), ("blue", "u1"),
-    ])
+    vertex = np.zeros(
+        n,
+        dtype=[
+            ("x", "<f4"),
+            ("y", "<f4"),
+            ("z", "<f4"),
+            ("red", "u1"),
+            ("green", "u1"),
+            ("blue", "u1"),
+        ],
+    )
     vertex["x"] = pts_f32[:, 0]
     vertex["y"] = pts_f32[:, 1]
     vertex["z"] = pts_f32[:, 2]
-    vertex["red"]   = rgb[:, 0]
+    vertex["red"] = rgb[:, 0]
     vertex["green"] = rgb[:, 1]
-    vertex["blue"]  = rgb[:, 2]
+    vertex["blue"] = rgb[:, 2]
     with open(path, "wb") as f:
         f.write(header.encode("ascii"))
         f.write(vertex.tobytes())

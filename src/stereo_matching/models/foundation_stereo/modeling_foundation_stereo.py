@@ -36,19 +36,27 @@ logger = logging.getLogger(__name__)
 try:
     autocast = torch.cuda.amp.autocast
 except Exception:
+
     class autocast:  # noqa: N801
-        def __init__(self, enabled): pass
-        def __enter__(self): pass
-        def __exit__(self, *a): pass
+        def __init__(self, enabled):
+            pass
+
+        def __enter__(self):
+            pass
+
+        def __exit__(self, *a):
+            pass
 
 
 # ===========================================================================
 # Section 1 — Utils  (from core/utils/utils.py)
 # ===========================================================================
 
+
 class _FS_InputPadder:
     """Pads images so that dimensions are divisible by ``divis_by``."""
-    def __init__(self, dims, mode='sintel', divis_by=8, force_square=False):
+
+    def __init__(self, dims, mode="sintel", divis_by=8, force_square=False):
         self.ht, self.wd = dims[-2:]
         if force_square:
             max_side = max(self.ht, self.wd)
@@ -57,23 +65,28 @@ class _FS_InputPadder:
         else:
             pad_ht = (((self.ht // divis_by) + 1) * divis_by - self.ht) % divis_by
             pad_wd = (((self.wd // divis_by) + 1) * divis_by - self.wd) % divis_by
-        if mode == 'sintel':
-            self._pad = [pad_wd // 2, pad_wd - pad_wd // 2, pad_ht // 2, pad_ht - pad_ht // 2]
+        if mode == "sintel":
+            self._pad = [
+                pad_wd // 2,
+                pad_wd - pad_wd // 2,
+                pad_ht // 2,
+                pad_ht - pad_ht // 2,
+            ]
         else:
             self._pad = [pad_wd // 2, pad_wd - pad_wd // 2, 0, pad_ht]
 
     def pad(self, *inputs):
         assert all(x.ndim == 4 for x in inputs)
-        return [F.pad(x, self._pad, mode='replicate') for x in inputs]
+        return [F.pad(x, self._pad, mode="replicate") for x in inputs]
 
     def unpad(self, x):
         assert x.ndim == 4
         ht, wd = x.shape[-2:]
         c = [self._pad[2], ht - self._pad[3], self._pad[0], wd - self._pad[1]]
-        return x[..., c[0]:c[1], c[2]:c[3]]
+        return x[..., c[0] : c[1], c[2] : c[3]]
 
 
-def _fs_bilinear_sampler(img, coords, mode='bilinear', mask=False, low_memory=False):
+def _fs_bilinear_sampler(img, coords, mode="bilinear", mask=False, low_memory=False):
     H, W = img.shape[-2:]
     xgrid, ygrid = coords.split([1, 1], dim=-1)
     xgrid = 2 * xgrid / (W - 1) - 1
@@ -96,6 +109,7 @@ def _fs_coords_grid(batch, ht, wd):
 # ===========================================================================
 # Section 2 — Utils helpers  (from Utils.py)
 # ===========================================================================
+
 
 def _fs_freeze_model(model):
     model = model.eval()
@@ -129,6 +143,7 @@ def _fs_get_resize_keep_aspect_ratio(H, W, divider=16, max_H=1232, max_W=1232):
 # Section 3 — Submodules  (from core/submodule.py)
 # ===========================================================================
 
+
 def _is_contiguous(tensor: torch.Tensor) -> bool:
     if torch.jit.is_scripting():
         return tensor.is_contiguous()
@@ -141,7 +156,17 @@ class _FS_LayerNorm2d(nn.LayerNorm):
 
     def forward(self, x) -> torch.Tensor:
         if _is_contiguous(x):
-            return F.layer_norm(x.permute(0, 2, 3, 1), self.normalized_shape, self.weight, self.bias, self.eps).permute(0, 3, 1, 2).contiguous()
+            return (
+                F.layer_norm(
+                    x.permute(0, 2, 3, 1),
+                    self.normalized_shape,
+                    self.weight,
+                    self.bias,
+                    self.eps,
+                )
+                .permute(0, 3, 1, 2)
+                .contiguous()
+            )
         s, u = torch.var_mean(x, dim=1, keepdim=True)
         x = (x - u) * torch.rsqrt(s + self.eps)
         x = x * self.weight[:, None, None] + self.bias[:, None, None]
@@ -149,19 +174,45 @@ class _FS_LayerNorm2d(nn.LayerNorm):
 
 
 class _FS_BasicConv(nn.Module):
-    def __init__(self, in_channels, out_channels, deconv=False, is_3d=False, bn=True, relu=True, norm='batch', **kwargs):
+    def __init__(
+        self,
+        in_channels,
+        out_channels,
+        deconv=False,
+        is_3d=False,
+        bn=True,
+        relu=True,
+        norm="batch",
+        **kwargs,
+    ):
         super().__init__()
         self.relu = relu
         self.use_bn = bn
         self.bn = nn.Identity()
         if is_3d:
-            self.conv = nn.ConvTranspose3d(in_channels, out_channels, bias=False, **kwargs) if deconv else nn.Conv3d(in_channels, out_channels, bias=False, **kwargs)
+            self.conv = (
+                nn.ConvTranspose3d(in_channels, out_channels, bias=False, **kwargs)
+                if deconv
+                else nn.Conv3d(in_channels, out_channels, bias=False, **kwargs)
+            )
             if self.use_bn:
-                self.bn = nn.BatchNorm3d(out_channels) if norm == 'batch' else nn.InstanceNorm3d(out_channels)
+                self.bn = (
+                    nn.BatchNorm3d(out_channels)
+                    if norm == "batch"
+                    else nn.InstanceNorm3d(out_channels)
+                )
         else:
-            self.conv = nn.ConvTranspose2d(in_channels, out_channels, bias=False, **kwargs) if deconv else nn.Conv2d(in_channels, out_channels, bias=False, **kwargs)
+            self.conv = (
+                nn.ConvTranspose2d(in_channels, out_channels, bias=False, **kwargs)
+                if deconv
+                else nn.Conv2d(in_channels, out_channels, bias=False, **kwargs)
+            )
             if self.use_bn:
-                self.bn = nn.BatchNorm2d(out_channels) if norm == 'batch' else nn.InstanceNorm2d(out_channels)
+                self.bn = (
+                    nn.BatchNorm2d(out_channels)
+                    if norm == "batch"
+                    else nn.InstanceNorm2d(out_channels)
+                )
 
     def forward(self, x):
         x = self.conv(x)
@@ -173,19 +224,42 @@ class _FS_BasicConv(nn.Module):
 
 
 class _FS_Conv3dNormActReduced(nn.Module):
-    def __init__(self, C_in, C_out, hidden=None, kernel_size=3, kernel_disp=None, stride=1, norm=nn.BatchNorm3d):
+    def __init__(
+        self,
+        C_in,
+        C_out,
+        hidden=None,
+        kernel_size=3,
+        kernel_disp=None,
+        stride=1,
+        norm=nn.BatchNorm3d,
+    ):
         super().__init__()
         if kernel_disp is None:
             kernel_disp = kernel_size
         if hidden is None:
             hidden = C_out
         self.conv1 = nn.Sequential(
-            nn.Conv3d(C_in, hidden, kernel_size=(1, kernel_size, kernel_size), padding=(0, kernel_size // 2, kernel_size // 2), stride=(1, stride, stride)),
-            norm(hidden), nn.ReLU(),
+            nn.Conv3d(
+                C_in,
+                hidden,
+                kernel_size=(1, kernel_size, kernel_size),
+                padding=(0, kernel_size // 2, kernel_size // 2),
+                stride=(1, stride, stride),
+            ),
+            norm(hidden),
+            nn.ReLU(),
         )
         self.conv2 = nn.Sequential(
-            nn.Conv3d(hidden, C_out, kernel_size=(kernel_disp, 1, 1), padding=(kernel_disp // 2, 0, 0), stride=(stride, 1, 1)),
-            norm(C_out), nn.ReLU(),
+            nn.Conv3d(
+                hidden,
+                C_out,
+                kernel_size=(kernel_disp, 1, 1),
+                padding=(kernel_disp // 2, 0, 0),
+                stride=(stride, 1, 1),
+            ),
+            norm(C_out),
+            nn.ReLU(),
         )
 
     def forward(self, x):
@@ -193,14 +267,41 @@ class _FS_Conv3dNormActReduced(nn.Module):
 
 
 class _FS_ResnetBasicBlock(nn.Module):
-    def __init__(self, inplanes, planes, kernel_size=3, stride=1, padding=1, downsample=None, groups=1, base_width=64, dilation=1, norm_layer=nn.BatchNorm2d, bias=False):
+    def __init__(
+        self,
+        inplanes,
+        planes,
+        kernel_size=3,
+        stride=1,
+        padding=1,
+        downsample=None,
+        groups=1,
+        base_width=64,
+        dilation=1,
+        norm_layer=nn.BatchNorm2d,
+        bias=False,
+    ):
         super().__init__()
         self.norm_layer = norm_layer
-        self.conv1 = nn.Conv2d(inplanes, planes, kernel_size=kernel_size, stride=stride, bias=bias, padding=padding)
+        self.conv1 = nn.Conv2d(
+            inplanes,
+            planes,
+            kernel_size=kernel_size,
+            stride=stride,
+            bias=bias,
+            padding=padding,
+        )
         if self.norm_layer is not None:
             self.bn1 = norm_layer(planes)
         self.relu = nn.ReLU(inplace=True)
-        self.conv2 = nn.Conv2d(planes, planes, kernel_size=kernel_size, stride=stride, bias=bias, padding=padding)
+        self.conv2 = nn.Conv2d(
+            planes,
+            planes,
+            kernel_size=kernel_size,
+            stride=stride,
+            bias=bias,
+            padding=padding,
+        )
         if self.norm_layer is not None:
             self.bn2 = norm_layer(planes)
         self.downsample = downsample
@@ -222,14 +323,41 @@ class _FS_ResnetBasicBlock(nn.Module):
 
 
 class _FS_ResnetBasicBlock3D(nn.Module):
-    def __init__(self, inplanes, planes, kernel_size=3, stride=1, padding=1, downsample=None, groups=1, base_width=64, dilation=1, norm_layer=nn.BatchNorm3d, bias=False):
+    def __init__(
+        self,
+        inplanes,
+        planes,
+        kernel_size=3,
+        stride=1,
+        padding=1,
+        downsample=None,
+        groups=1,
+        base_width=64,
+        dilation=1,
+        norm_layer=nn.BatchNorm3d,
+        bias=False,
+    ):
         super().__init__()
         self.norm_layer = norm_layer
-        self.conv1 = nn.Conv3d(inplanes, planes, kernel_size=kernel_size, stride=stride, bias=bias, padding=padding)
+        self.conv1 = nn.Conv3d(
+            inplanes,
+            planes,
+            kernel_size=kernel_size,
+            stride=stride,
+            bias=bias,
+            padding=padding,
+        )
         if self.norm_layer is not None:
             self.bn1 = norm_layer(planes)
         self.relu = nn.ReLU(inplace=True)
-        self.conv2 = nn.Conv3d(planes, planes, kernel_size=kernel_size, stride=stride, bias=bias, padding=padding)
+        self.conv2 = nn.Conv3d(
+            planes,
+            planes,
+            kernel_size=kernel_size,
+            stride=stride,
+            bias=bias,
+            padding=padding,
+        )
         if self.norm_layer is not None:
             self.bn2 = norm_layer(planes)
         self.downsample = downsample
@@ -271,7 +399,15 @@ class _FS_FlashMultiheadAttention(nn.Module):
 
 
 class _FS_FlashAttentionTransformerEncoderLayer(nn.Module):
-    def __init__(self, embed_dim, num_heads, dim_feedforward, dropout=0.1, act=nn.GELU, norm=nn.LayerNorm):
+    def __init__(
+        self,
+        embed_dim,
+        num_heads,
+        dim_feedforward,
+        dropout=0.1,
+        act=nn.GELU,
+        norm=nn.LayerNorm,
+    ):
         super().__init__()
         self.self_attn = _FS_FlashMultiheadAttention(embed_dim, num_heads)
         self.act = act()
@@ -291,15 +427,32 @@ class _FS_FlashAttentionTransformerEncoderLayer(nn.Module):
 
 
 class _FS_BasicConv_IN(nn.Module):
-    def __init__(self, in_channels, out_channels, deconv=False, is_3d=False, IN=True, relu=True, **kwargs):
+    def __init__(
+        self,
+        in_channels,
+        out_channels,
+        deconv=False,
+        is_3d=False,
+        IN=True,
+        relu=True,
+        **kwargs,
+    ):
         super().__init__()
         self.relu = relu
         self.use_in = IN
         if is_3d:
-            self.conv = nn.ConvTranspose3d(in_channels, out_channels, bias=False, **kwargs) if deconv else nn.Conv3d(in_channels, out_channels, bias=False, **kwargs)
+            self.conv = (
+                nn.ConvTranspose3d(in_channels, out_channels, bias=False, **kwargs)
+                if deconv
+                else nn.Conv3d(in_channels, out_channels, bias=False, **kwargs)
+            )
             self.IN = nn.InstanceNorm3d(out_channels)
         else:
-            self.conv = nn.ConvTranspose2d(in_channels, out_channels, bias=False, **kwargs) if deconv else nn.Conv2d(in_channels, out_channels, bias=False, **kwargs)
+            self.conv = (
+                nn.ConvTranspose2d(in_channels, out_channels, bias=False, **kwargs)
+                if deconv
+                else nn.Conv2d(in_channels, out_channels, bias=False, **kwargs)
+            )
             self.IN = nn.InstanceNorm2d(out_channels)
 
     def forward(self, x):
@@ -312,7 +465,18 @@ class _FS_BasicConv_IN(nn.Module):
 
 
 class _FS_Conv2x(nn.Module):
-    def __init__(self, in_channels, out_channels, deconv=False, is_3d=False, concat=True, keep_concat=True, bn=True, relu=True, keep_dispc=False):
+    def __init__(
+        self,
+        in_channels,
+        out_channels,
+        deconv=False,
+        is_3d=False,
+        concat=True,
+        keep_concat=True,
+        bn=True,
+        relu=True,
+        keep_dispc=False,
+    ):
         super().__init__()
         self.concat = concat
         self.is_3d = is_3d
@@ -323,25 +487,76 @@ class _FS_Conv2x(nn.Module):
         else:
             kernel = 3
         if deconv and is_3d and keep_dispc:
-            self.conv1 = _FS_BasicConv(in_channels, out_channels, deconv, is_3d, bn=bn, relu=True, kernel_size=(1, 4, 4), stride=(1, 2, 2), padding=(0, 1, 1))
+            self.conv1 = _FS_BasicConv(
+                in_channels,
+                out_channels,
+                deconv,
+                is_3d,
+                bn=bn,
+                relu=True,
+                kernel_size=(1, 4, 4),
+                stride=(1, 2, 2),
+                padding=(0, 1, 1),
+            )
         else:
-            self.conv1 = _FS_BasicConv(in_channels, out_channels, deconv, is_3d, bn=bn, relu=True, kernel_size=kernel, stride=2, padding=1)
+            self.conv1 = _FS_BasicConv(
+                in_channels,
+                out_channels,
+                deconv,
+                is_3d,
+                bn=bn,
+                relu=True,
+                kernel_size=kernel,
+                stride=2,
+                padding=1,
+            )
         mul = 2 if keep_concat else 1
         if self.concat:
-            self.conv2 = _FS_BasicConv(out_channels * 2, out_channels * mul, False, is_3d, bn, relu, kernel_size=3, stride=1, padding=1)
+            self.conv2 = _FS_BasicConv(
+                out_channels * 2,
+                out_channels * mul,
+                False,
+                is_3d,
+                bn,
+                relu,
+                kernel_size=3,
+                stride=1,
+                padding=1,
+            )
         else:
-            self.conv2 = _FS_BasicConv(out_channels, out_channels, False, is_3d, bn, relu, kernel_size=3, stride=1, padding=1)
+            self.conv2 = _FS_BasicConv(
+                out_channels,
+                out_channels,
+                False,
+                is_3d,
+                bn,
+                relu,
+                kernel_size=3,
+                stride=1,
+                padding=1,
+            )
 
     def forward(self, x, rem):
         x = self.conv1(x)
         if x.shape != rem.shape:
-            x = F.interpolate(x, size=(rem.shape[-2], rem.shape[-1]), mode='bilinear')
+            x = F.interpolate(x, size=(rem.shape[-2], rem.shape[-1]), mode="bilinear")
         x = torch.cat((x, rem), 1) if self.concat else x + rem
         return self.conv2(x)
 
 
 class _FS_Conv2x_IN(nn.Module):
-    def __init__(self, in_channels, out_channels, deconv=False, is_3d=False, concat=True, keep_concat=True, IN=True, relu=True, keep_dispc=False):
+    def __init__(
+        self,
+        in_channels,
+        out_channels,
+        deconv=False,
+        is_3d=False,
+        concat=True,
+        keep_concat=True,
+        IN=True,
+        relu=True,
+        keep_dispc=False,
+    ):
         super().__init__()
         self.concat = concat
         self.is_3d = is_3d
@@ -352,19 +567,56 @@ class _FS_Conv2x_IN(nn.Module):
         else:
             kernel = 3
         if deconv and is_3d and keep_dispc:
-            self.conv1 = _FS_BasicConv_IN(in_channels, out_channels, deconv, is_3d, IN=True, relu=True, kernel_size=(1, 4, 4), stride=(1, 2, 2), padding=(0, 1, 1))
+            self.conv1 = _FS_BasicConv_IN(
+                in_channels,
+                out_channels,
+                deconv,
+                is_3d,
+                IN=True,
+                relu=True,
+                kernel_size=(1, 4, 4),
+                stride=(1, 2, 2),
+                padding=(0, 1, 1),
+            )
         else:
-            self.conv1 = _FS_BasicConv_IN(in_channels, out_channels, deconv, is_3d, IN=True, relu=True, kernel_size=kernel, stride=2, padding=1)
+            self.conv1 = _FS_BasicConv_IN(
+                in_channels,
+                out_channels,
+                deconv,
+                is_3d,
+                IN=True,
+                relu=True,
+                kernel_size=kernel,
+                stride=2,
+                padding=1,
+            )
         mul = 2 if keep_concat else 1
         if self.concat:
-            self.conv2 = _FS_ResnetBasicBlock(out_channels * 2, out_channels * mul, kernel_size=3, stride=1, padding=1, norm_layer=nn.InstanceNorm2d)
+            self.conv2 = _FS_ResnetBasicBlock(
+                out_channels * 2,
+                out_channels * mul,
+                kernel_size=3,
+                stride=1,
+                padding=1,
+                norm_layer=nn.InstanceNorm2d,
+            )
         else:
-            self.conv2 = _FS_BasicConv_IN(out_channels, out_channels, False, is_3d, IN, relu, kernel_size=3, stride=1, padding=1)
+            self.conv2 = _FS_BasicConv_IN(
+                out_channels,
+                out_channels,
+                False,
+                is_3d,
+                IN,
+                relu,
+                kernel_size=3,
+                stride=1,
+                padding=1,
+            )
 
     def forward(self, x, rem):
         x = self.conv1(x)
         if x.shape != rem.shape:
-            x = F.interpolate(x, size=(rem.shape[-2], rem.shape[-1]), mode='bilinear')
+            x = F.interpolate(x, size=(rem.shape[-2], rem.shape[-1]), mode="bilinear")
         x = torch.cat((x, rem), 1) if self.concat else x + rem
         return self.conv2(x)
 
@@ -375,7 +627,9 @@ def _fs_groupwise_correlation(fea1, fea2, num_groups):
     fea1 = fea1.reshape(B, num_groups, channels_per_group, H, W)
     fea2 = fea2.reshape(B, num_groups, channels_per_group, H, W)
     with torch.cuda.amp.autocast(enabled=False):
-        cost = (F.normalize(fea1.float(), dim=2) * F.normalize(fea2.float(), dim=2)).sum(dim=2)
+        cost = (
+            F.normalize(fea1.float(), dim=2) * F.normalize(fea2.float(), dim=2)
+        ).sum(dim=2)
     return cost
 
 
@@ -384,9 +638,13 @@ def _fs_build_gwc_volume(refimg_fea, targetimg_fea, maxdisp, num_groups, stride=
     volume = refimg_fea.new_zeros([B, num_groups, maxdisp, H, W])
     for i in range(maxdisp):
         if i > 0:
-            volume[:, :, i, :, i:] = _fs_groupwise_correlation(refimg_fea[:, :, :, i:], targetimg_fea[:, :, :, :-i], num_groups)
+            volume[:, :, i, :, i:] = _fs_groupwise_correlation(
+                refimg_fea[:, :, :, i:], targetimg_fea[:, :, :, :-i], num_groups
+            )
         else:
-            volume[:, :, i, :, :] = _fs_groupwise_correlation(refimg_fea, targetimg_fea, num_groups)
+            volume[:, :, i, :, :] = _fs_groupwise_correlation(
+                refimg_fea, targetimg_fea, num_groups
+            )
     return volume.contiguous()
 
 
@@ -404,7 +662,9 @@ def _fs_build_concat_volume(refimg_fea, targetimg_fea, maxdisp):
 
 
 def _fs_disparity_regression(x, maxdisp):
-    disp_values = torch.arange(0, maxdisp, dtype=x.dtype, device=x.device).reshape(1, maxdisp, 1, 1)
+    disp_values = torch.arange(0, maxdisp, dtype=x.dtype, device=x.device).reshape(
+        1, maxdisp, 1, 1
+    )
     return torch.sum(x * disp_values, 1, keepdim=True)
 
 
@@ -412,7 +672,9 @@ class _FS_FeatureAtt(nn.Module):
     def __init__(self, cv_chan, feat_chan):
         super().__init__()
         self.feat_att = nn.Sequential(
-            _FS_BasicConv(feat_chan, feat_chan // 2, kernel_size=1, stride=1, padding=0),
+            _FS_BasicConv(
+                feat_chan, feat_chan // 2, kernel_size=1, stride=1, padding=0
+            ),
             nn.Conv2d(feat_chan // 2, cv_chan, 1),
         )
 
@@ -424,7 +686,9 @@ class _FS_FeatureAtt(nn.Module):
 def _fs_context_upsample(disp_low, up_weights):
     b, c, h, w = disp_low.shape
     disp_unfold = F.unfold(disp_low.reshape(b, c, h, w), 3, 1, 1).reshape(b, -1, h, w)
-    disp_unfold = F.interpolate(disp_unfold, (h * 4, w * 4), mode='nearest').reshape(b, 9, h * 4, w * 4)
+    disp_unfold = F.interpolate(disp_unfold, (h * 4, w * 4), mode="nearest").reshape(
+        b, 9, h * 4, w * 4
+    )
     return (disp_unfold * up_weights).sum(1)
 
 
@@ -434,7 +698,9 @@ class _FS_PositionalEmbedding(nn.Module):
         pe = torch.zeros(max_len, d_model).float()
         pe.require_grad = False
         position = torch.arange(0, max_len).float().unsqueeze(1)
-        div_term = (torch.arange(0, d_model, 2).float() * -(np.log(10000.0) / d_model)).exp()[None]
+        div_term = (
+            torch.arange(0, d_model, 2).float() * -(np.log(10000.0) / d_model)
+        ).exp()[None]
         pe[:, 0::2] = torch.sin(position * div_term)
         pe[:, 1::2] = torch.cos(position * div_term)
         self.pe = pe.unsqueeze(0)
@@ -444,20 +710,44 @@ class _FS_PositionalEmbedding(nn.Module):
         pe = self.pe
         if pe.shape[1] < x.shape[1]:
             if resize_embed:
-                pe = F.interpolate(pe.permute(0, 2, 1), size=x.shape[1], mode='linear', align_corners=False).permute(0, 2, 1)
+                pe = F.interpolate(
+                    pe.permute(0, 2, 1),
+                    size=x.shape[1],
+                    mode="linear",
+                    align_corners=False,
+                ).permute(0, 2, 1)
             else:
-                raise RuntimeError(f'x:{x.shape}, pe:{pe.shape}')
-        return x + pe[:, :x.size(1)]
+                raise RuntimeError(f"x:{x.shape}, pe:{pe.shape}")
+        return x + pe[:, : x.size(1)]
 
 
 class _FS_CostVolumeDisparityAttention(nn.Module):
-    def __init__(self, d_model, nhead, dim_feedforward, dropout=0.1, act=nn.GELU, norm_first=False, num_transformer=6, max_len=512, resize_embed=False):
+    def __init__(
+        self,
+        d_model,
+        nhead,
+        dim_feedforward,
+        dropout=0.1,
+        act=nn.GELU,
+        norm_first=False,
+        num_transformer=6,
+        max_len=512,
+        resize_embed=False,
+    ):
         super().__init__()
         self.resize_embed = resize_embed
-        self.sa = nn.ModuleList([
-            _FS_FlashAttentionTransformerEncoderLayer(embed_dim=d_model, num_heads=nhead, dim_feedforward=dim_feedforward, act=act, dropout=dropout)
-            for _ in range(num_transformer)
-        ])
+        self.sa = nn.ModuleList(
+            [
+                _FS_FlashAttentionTransformerEncoderLayer(
+                    embed_dim=d_model,
+                    num_heads=nhead,
+                    dim_feedforward=dim_feedforward,
+                    act=act,
+                    dropout=dropout,
+                )
+                for _ in range(num_transformer)
+            ]
+        )
         self.pos_embed0 = _FS_PositionalEmbedding(d_model, max_len=max_len)
 
     def forward(self, cv, window_size=(-1, -1)):
@@ -488,7 +778,9 @@ class _FS_ChannelAttentionEnhancement(nn.Module):
 class _FS_SpatialAttentionExtractor(nn.Module):
     def __init__(self, kernel_size=7):
         super().__init__()
-        self.samconv = nn.Conv2d(2, 1, kernel_size, padding=kernel_size // 2, bias=False)
+        self.samconv = nn.Conv2d(
+            2, 1, kernel_size, padding=kernel_size // 2, bias=False
+        )
         self.sigmoid = nn.Sigmoid()
 
     def forward(self, x):
@@ -498,14 +790,27 @@ class _FS_SpatialAttentionExtractor(nn.Module):
 
 
 class _FS_EdgeNextConvEncoder(nn.Module):
-    def __init__(self, dim, layer_scale_init_value=1e-6, expan_ratio=4, kernel_size=7, norm='layer'):
+    def __init__(
+        self,
+        dim,
+        layer_scale_init_value=1e-6,
+        expan_ratio=4,
+        kernel_size=7,
+        norm="layer",
+    ):
         super().__init__()
-        self.dwconv = nn.Conv2d(dim, dim, kernel_size=kernel_size, padding=kernel_size // 2, groups=dim)
-        self.norm = _FS_LayerNorm2d(dim, eps=1e-6) if norm == 'layer' else nn.Identity()
+        self.dwconv = nn.Conv2d(
+            dim, dim, kernel_size=kernel_size, padding=kernel_size // 2, groups=dim
+        )
+        self.norm = _FS_LayerNorm2d(dim, eps=1e-6) if norm == "layer" else nn.Identity()
         self.pwconv1 = nn.Linear(dim, expan_ratio * dim)
         self.act = nn.GELU()
         self.pwconv2 = nn.Linear(expan_ratio * dim, dim)
-        self.gamma = nn.Parameter(layer_scale_init_value * torch.ones(dim), requires_grad=True) if layer_scale_init_value > 0 else None
+        self.gamma = (
+            nn.Parameter(layer_scale_init_value * torch.ones(dim), requires_grad=True)
+            if layer_scale_init_value > 0
+            else None
+        )
 
     def forward(self, x):
         input = x
@@ -521,18 +826,25 @@ class _FS_EdgeNextConvEncoder(nn.Module):
 # Section 4 — Extractor  (from core/extractor.py)
 # ===========================================================================
 
+
 class _FS_ResidualBlock(nn.Module):
-    def __init__(self, in_planes, planes, norm_fn='group', stride=1):
+    def __init__(self, in_planes, planes, norm_fn="group", stride=1):
         super().__init__()
-        self.conv1 = nn.Conv2d(in_planes, planes, kernel_size=3, padding=1, stride=stride)
+        self.conv1 = nn.Conv2d(
+            in_planes, planes, kernel_size=3, padding=1, stride=stride
+        )
         self.conv2 = nn.Conv2d(planes, planes, kernel_size=3, padding=1)
         self.relu = nn.ReLU(inplace=True)
         num_groups = planes // 8
 
         def make_norm(fn, c):
-            return {'group': nn.GroupNorm(num_groups, c), 'batch': nn.BatchNorm2d(c),
-                    'instance': nn.InstanceNorm2d(c), 'layer': _FS_LayerNorm2d(c),
-                    'none': nn.Sequential()}[fn]
+            return {
+                "group": nn.GroupNorm(num_groups, c),
+                "batch": nn.BatchNorm2d(c),
+                "instance": nn.InstanceNorm2d(c),
+                "layer": _FS_LayerNorm2d(c),
+                "none": nn.Sequential(),
+            }[fn]
 
         self.norm1 = make_norm(norm_fn, planes)
         self.norm2 = make_norm(norm_fn, planes)
@@ -540,7 +852,9 @@ class _FS_ResidualBlock(nn.Module):
             self.downsample = None
         else:
             self.norm3 = make_norm(norm_fn, planes)
-            self.downsample = nn.Sequential(nn.Conv2d(in_planes, planes, kernel_size=1, stride=stride), self.norm3)
+            self.downsample = nn.Sequential(
+                nn.Conv2d(in_planes, planes, kernel_size=1, stride=stride), self.norm3
+            )
 
     def forward(self, x):
         y = self.relu(self.norm1(self.conv1(x)))
@@ -551,15 +865,22 @@ class _FS_ResidualBlock(nn.Module):
 
 
 class _FS_MultiBasicEncoder(nn.Module):
-    def __init__(self, output_dim=[128], norm_fn='batch', dropout=0.0, downsample=3):
+    def __init__(self, output_dim=[128], norm_fn="batch", dropout=0.0, downsample=3):
         super().__init__()
         self.norm_fn = norm_fn
         self.downsample = downsample
 
-        norm_map = {'group': nn.GroupNorm(8, 64), 'batch': nn.BatchNorm2d(64),
-                    'instance': nn.InstanceNorm2d(64), 'layer': _FS_LayerNorm2d(64), 'none': nn.Sequential()}
+        norm_map = {
+            "group": nn.GroupNorm(8, 64),
+            "batch": nn.BatchNorm2d(64),
+            "instance": nn.InstanceNorm2d(64),
+            "layer": _FS_LayerNorm2d(64),
+            "none": nn.Sequential(),
+        }
         self.norm1 = norm_map[norm_fn]
-        self.conv1 = nn.Conv2d(3, 64, kernel_size=7, stride=1 + (downsample > 2), padding=3)
+        self.conv1 = nn.Conv2d(
+            3, 64, kernel_size=7, stride=1 + (downsample > 2), padding=3
+        )
         self.relu1 = nn.ReLU(inplace=True)
         self.in_planes = 64
         self.layer1 = self._make_layer(64, stride=1)
@@ -568,14 +889,32 @@ class _FS_MultiBasicEncoder(nn.Module):
         self.layer4 = self._make_layer(128, stride=2)
         self.layer5 = self._make_layer(128, stride=2)
 
-        self.outputs04 = nn.ModuleList([nn.Sequential(_FS_ResidualBlock(128, 128, norm_fn, stride=1), nn.Conv2d(128, dim[2], 3, padding=1)) for dim in output_dim])
-        self.outputs08 = nn.ModuleList([nn.Sequential(_FS_ResidualBlock(128, 128, norm_fn, stride=1), nn.Conv2d(128, dim[1], 3, padding=1)) for dim in output_dim])
-        self.outputs16 = nn.ModuleList([nn.Conv2d(128, dim[0], 3, padding=1) for dim in output_dim])
+        self.outputs04 = nn.ModuleList(
+            [
+                nn.Sequential(
+                    _FS_ResidualBlock(128, 128, norm_fn, stride=1),
+                    nn.Conv2d(128, dim[2], 3, padding=1),
+                )
+                for dim in output_dim
+            ]
+        )
+        self.outputs08 = nn.ModuleList(
+            [
+                nn.Sequential(
+                    _FS_ResidualBlock(128, 128, norm_fn, stride=1),
+                    nn.Conv2d(128, dim[1], 3, padding=1),
+                )
+                for dim in output_dim
+            ]
+        )
+        self.outputs16 = nn.ModuleList(
+            [nn.Conv2d(128, dim[0], 3, padding=1) for dim in output_dim]
+        )
         self.dropout = nn.Dropout2d(p=dropout) if dropout > 0 else None
 
         for m in self.modules():
             if isinstance(m, nn.Conv2d):
-                nn.init.kaiming_normal_(m.weight, mode='fan_out', nonlinearity='relu')
+                nn.init.kaiming_normal_(m.weight, mode="fan_out", nonlinearity="relu")
             elif isinstance(m, (nn.BatchNorm2d, nn.InstanceNorm2d, nn.GroupNorm)):
                 if m.weight is not None:
                     nn.init.constant_(m.weight, 1)
@@ -583,7 +922,10 @@ class _FS_MultiBasicEncoder(nn.Module):
                     nn.init.constant_(m.bias, 0)
 
     def _make_layer(self, dim, stride=1):
-        layer = nn.Sequential(_FS_ResidualBlock(self.in_planes, dim, self.norm_fn, stride=stride), _FS_ResidualBlock(dim, dim, self.norm_fn, stride=1))
+        layer = nn.Sequential(
+            _FS_ResidualBlock(self.in_planes, dim, self.norm_fn, stride=stride),
+            _FS_ResidualBlock(dim, dim, self.norm_fn, stride=1),
+        )
         self.in_planes = dim
         return layer
 
@@ -592,7 +934,7 @@ class _FS_MultiBasicEncoder(nn.Module):
         x = self.layer3(self.layer2(self.layer1(x)))
         if dual_inp:
             v = x
-            x = x[:x.shape[0] // 2]
+            x = x[: x.shape[0] // 2]
         outputs04 = [f(x) for f in self.outputs04]
         if num_layers == 1:
             return (outputs04, v) if dual_inp else (outputs04,)
@@ -602,12 +944,17 @@ class _FS_MultiBasicEncoder(nn.Module):
             return (outputs04, outputs08, v) if dual_inp else (outputs04, outputs08)
         z = self.layer5(y)
         outputs16 = [f(z) for f in self.outputs16]
-        return (outputs04, outputs08, outputs16, v) if dual_inp else (outputs04, outputs08, outputs16)
+        return (
+            (outputs04, outputs08, outputs16, v)
+            if dual_inp
+            else (outputs04, outputs08, outputs16)
+        )
 
 
 # ===========================================================================
 # Section — depth_anything (inlined from depth_anything/blocks.py + dpt.py)
 # ===========================================================================
+
 
 def _fs_make_scratch(in_shape, out_shape, groups=1, expand=False):
     scratch = nn.Module()
@@ -622,11 +969,43 @@ def _fs_make_scratch(in_shape, out_shape, groups=1, expand=False):
         out_shape3 = out_shape * 4
         if len(in_shape) >= 4:
             out_shape4 = out_shape * 8
-    scratch.layer1_rn = nn.Conv2d(in_shape[0], out_shape1, kernel_size=3, stride=1, padding=1, bias=False, groups=groups)
-    scratch.layer2_rn = nn.Conv2d(in_shape[1], out_shape2, kernel_size=3, stride=1, padding=1, bias=False, groups=groups)
-    scratch.layer3_rn = nn.Conv2d(in_shape[2], out_shape3, kernel_size=3, stride=1, padding=1, bias=False, groups=groups)
+    scratch.layer1_rn = nn.Conv2d(
+        in_shape[0],
+        out_shape1,
+        kernel_size=3,
+        stride=1,
+        padding=1,
+        bias=False,
+        groups=groups,
+    )
+    scratch.layer2_rn = nn.Conv2d(
+        in_shape[1],
+        out_shape2,
+        kernel_size=3,
+        stride=1,
+        padding=1,
+        bias=False,
+        groups=groups,
+    )
+    scratch.layer3_rn = nn.Conv2d(
+        in_shape[2],
+        out_shape3,
+        kernel_size=3,
+        stride=1,
+        padding=1,
+        bias=False,
+        groups=groups,
+    )
     if len(in_shape) >= 4:
-        scratch.layer4_rn = nn.Conv2d(in_shape[3], out_shape4, kernel_size=3, stride=1, padding=1, bias=False, groups=groups)
+        scratch.layer4_rn = nn.Conv2d(
+            in_shape[3],
+            out_shape4,
+            kernel_size=3,
+            stride=1,
+            padding=1,
+            bias=False,
+            groups=groups,
+        )
     return scratch
 
 
@@ -635,8 +1014,24 @@ class _FS_ResidualConvUnit(nn.Module):
         super().__init__()
         self.bn = bn
         self.groups = 1
-        self.conv1 = nn.Conv2d(features, features, kernel_size=3, stride=1, padding=1, bias=True, groups=self.groups)
-        self.conv2 = nn.Conv2d(features, features, kernel_size=3, stride=1, padding=1, bias=True, groups=self.groups)
+        self.conv1 = nn.Conv2d(
+            features,
+            features,
+            kernel_size=3,
+            stride=1,
+            padding=1,
+            bias=True,
+            groups=self.groups,
+        )
+        self.conv2 = nn.Conv2d(
+            features,
+            features,
+            kernel_size=3,
+            stride=1,
+            padding=1,
+            bias=True,
+            groups=self.groups,
+        )
         if self.bn:
             self.bn1 = nn.BatchNorm2d(features)
             self.bn2 = nn.BatchNorm2d(features)
@@ -656,14 +1051,31 @@ class _FS_ResidualConvUnit(nn.Module):
 
 
 class _FS_FeatureFusionBlock(nn.Module):
-    def __init__(self, features, activation, deconv=False, bn=False, expand=False, align_corners=True, size=None):
+    def __init__(
+        self,
+        features,
+        activation,
+        deconv=False,
+        bn=False,
+        expand=False,
+        align_corners=True,
+        size=None,
+    ):
         super().__init__()
         self.deconv = deconv
         self.align_corners = align_corners
         self.groups = 1
         self.expand = expand
         out_features = features // 2 if expand else features
-        self.out_conv = nn.Conv2d(features, out_features, kernel_size=1, stride=1, padding=0, bias=True, groups=1)
+        self.out_conv = nn.Conv2d(
+            features,
+            out_features,
+            kernel_size=1,
+            stride=1,
+            padding=0,
+            bias=True,
+            groups=1,
+        )
         self.resConfUnit1 = _FS_ResidualConvUnit(features, activation, bn)
         self.resConfUnit2 = _FS_ResidualConvUnit(features, activation, bn)
         self.skip_add = nn.quantized.FloatFunctional()
@@ -681,39 +1093,70 @@ class _FS_FeatureFusionBlock(nn.Module):
             modifier = {"size": self.size}
         else:
             modifier = {"size": size}
-        output = F.interpolate(output, **modifier, mode="bilinear", align_corners=self.align_corners)
+        output = F.interpolate(
+            output, **modifier, mode="bilinear", align_corners=self.align_corners
+        )
         return self.out_conv(output)
 
 
 def _fs_make_fusion_block(features, use_bn, size=None):
     return _FS_FeatureFusionBlock(
-        features, nn.ReLU(False), deconv=False, bn=use_bn,
-        expand=False, align_corners=True, size=size,
+        features,
+        nn.ReLU(False),
+        deconv=False,
+        bn=use_bn,
+        expand=False,
+        align_corners=True,
+        size=size,
     )
 
 
 class _FS_DPTHead(nn.Module):
-    def __init__(self, nclass, in_channels, features=256, use_bn=False,
-                 out_channels=[256, 512, 1024, 1024], use_clstoken=False):
+    def __init__(
+        self,
+        nclass,
+        in_channels,
+        features=256,
+        use_bn=False,
+        out_channels=[256, 512, 1024, 1024],
+        use_clstoken=False,
+    ):
         super().__init__()
         self.nclass = nclass
         self.use_clstoken = use_clstoken
-        self.projects = nn.ModuleList([
-            nn.Conv2d(in_channels=in_channels, out_channels=out_channel,
-                      kernel_size=1, stride=1, padding=0)
-            for out_channel in out_channels
-        ])
-        self.resize_layers = nn.ModuleList([
-            nn.ConvTranspose2d(out_channels[0], out_channels[0], kernel_size=4, stride=4, padding=0),
-            nn.ConvTranspose2d(out_channels[1], out_channels[1], kernel_size=2, stride=2, padding=0),
-            nn.Identity(),
-            nn.Conv2d(out_channels[3], out_channels[3], kernel_size=3, stride=2, padding=1),
-        ])
+        self.projects = nn.ModuleList(
+            [
+                nn.Conv2d(
+                    in_channels=in_channels,
+                    out_channels=out_channel,
+                    kernel_size=1,
+                    stride=1,
+                    padding=0,
+                )
+                for out_channel in out_channels
+            ]
+        )
+        self.resize_layers = nn.ModuleList(
+            [
+                nn.ConvTranspose2d(
+                    out_channels[0], out_channels[0], kernel_size=4, stride=4, padding=0
+                ),
+                nn.ConvTranspose2d(
+                    out_channels[1], out_channels[1], kernel_size=2, stride=2, padding=0
+                ),
+                nn.Identity(),
+                nn.Conv2d(
+                    out_channels[3], out_channels[3], kernel_size=3, stride=2, padding=1
+                ),
+            ]
+        )
         if use_clstoken:
-            self.readout_projects = nn.ModuleList([
-                nn.Sequential(nn.Linear(2 * in_channels, in_channels), nn.GELU())
-                for _ in range(len(self.projects))
-            ])
+            self.readout_projects = nn.ModuleList(
+                [
+                    nn.Sequential(nn.Linear(2 * in_channels, in_channels), nn.GELU())
+                    for _ in range(len(self.projects))
+                ]
+            )
         self.scratch = _fs_make_scratch(out_channels, features, groups=1, expand=False)
         self.scratch.stem_transpose = None
         self.scratch.refinenet1 = _fs_make_fusion_block(features, use_bn)
@@ -724,21 +1167,37 @@ class _FS_DPTHead(nn.Module):
         head_features_2 = 32
         if nclass > 1:
             self.scratch.output_conv = nn.Sequential(
-                nn.Conv2d(head_features_1, head_features_1, kernel_size=3, stride=1, padding=1),
+                nn.Conv2d(
+                    head_features_1, head_features_1, kernel_size=3, stride=1, padding=1
+                ),
                 nn.ReLU(True),
                 nn.Conv2d(head_features_1, nclass, kernel_size=1, stride=1, padding=0),
             )
         else:
-            self.scratch.output_conv1 = nn.Conv2d(head_features_1, head_features_1 // 2, kernel_size=3, stride=1, padding=1)
+            self.scratch.output_conv1 = nn.Conv2d(
+                head_features_1,
+                head_features_1 // 2,
+                kernel_size=3,
+                stride=1,
+                padding=1,
+            )
             self.scratch.output_conv2 = nn.Sequential(
-                nn.Conv2d(head_features_1 // 2, head_features_2, kernel_size=3, stride=1, padding=1),
+                nn.Conv2d(
+                    head_features_1 // 2,
+                    head_features_2,
+                    kernel_size=3,
+                    stride=1,
+                    padding=1,
+                ),
                 nn.ReLU(True),
                 nn.Conv2d(head_features_2, 1, kernel_size=1, stride=1, padding=0),
                 nn.ReLU(True),
                 nn.Identity(),
             )
 
-    def forward(self, out_features, patch_h, patch_w, return_intermediate=False, patch_size=14):
+    def forward(
+        self, out_features, patch_h, patch_w, return_intermediate=False, patch_size=14
+    ):
         out = []
         for i, x in enumerate(out_features):
             if self.use_clstoken:
@@ -761,8 +1220,12 @@ class _FS_DPTHead(nn.Module):
         path_2 = self.scratch.refinenet2(path_3, layer_2_rn, size=layer_1_rn.shape[2:])
         path_1 = self.scratch.refinenet1(path_2, layer_1_rn)
         out = self.scratch.output_conv1(path_1)
-        out = F.interpolate(out, (int(patch_h * patch_size), int(patch_w * patch_size)),
-                            mode="bilinear", align_corners=True)
+        out = F.interpolate(
+            out,
+            (int(patch_h * patch_size), int(patch_w * patch_size)),
+            mode="bilinear",
+            align_corners=True,
+        )
         if return_intermediate:
             depth = self.scratch.output_conv2(out)
             depth = F.relu(depth)
@@ -775,15 +1238,31 @@ class _FS_DPTHead(nn.Module):
 
 
 class _FS_DPT_DINOv2(nn.Module):
-    def __init__(self, encoder='vitl', features=256, out_channels=[256, 512, 1024, 1024],
-                 use_bn=False, use_clstoken=False, pretrained_dino=False):
+    def __init__(
+        self,
+        encoder="vitl",
+        features=256,
+        out_channels=[256, 512, 1024, 1024],
+        use_bn=False,
+        use_clstoken=False,
+        pretrained_dino=False,
+    ):
         super().__init__()
-        assert encoder in ['vits', 'vitb', 'vitl']
-        self.pretrained = torch.hub.load('facebookresearch/dinov2', 'dinov2_{:}14'.format(encoder),
-                                         pretrained=pretrained_dino)
+        assert encoder in ["vits", "vitb", "vitl"]
+        self.pretrained = torch.hub.load(
+            "facebookresearch/dinov2",
+            "dinov2_{:}14".format(encoder),
+            pretrained=pretrained_dino,
+        )
         dim = self.pretrained.blocks[0].attn.qkv.in_features
-        self.depth_head = _FS_DPTHead(1, dim, features, use_bn,
-                                       out_channels=out_channels, use_clstoken=use_clstoken)
+        self.depth_head = _FS_DPTHead(
+            1,
+            dim,
+            features,
+            use_bn,
+            out_channels=out_channels,
+            use_clstoken=use_clstoken,
+        )
 
 
 class _FS_DepthAnything(_FS_DPT_DINOv2):
@@ -792,7 +1271,9 @@ class _FS_DepthAnything(_FS_DPT_DINOv2):
 
     def forward(self, x):
         h, w = x.shape[-2:]
-        features = self.pretrained.get_intermediate_layers(x, 4, return_class_token=True)
+        features = self.pretrained.get_intermediate_layers(
+            x, 4, return_class_token=True
+        )
         patch_size = self.pretrained.patch_size
         patch_h, patch_w = h // patch_size, w // patch_size
         depth = self.depth_head(features, patch_h, patch_w, patch_size=patch_size)
@@ -802,31 +1283,55 @@ class _FS_DepthAnything(_FS_DPT_DINOv2):
 
 class _FS_DepthAnythingFeature(nn.Module):
     model_configs = {
-        'vitl': {'encoder': 'vitl', 'features': 256, 'out_channels': [256, 512, 1024, 1024]},
-        'vitb': {'encoder': 'vitb', 'features': 128, 'out_channels': [96, 192, 384, 768]},
-        'vits': {'encoder': 'vits', 'features': 64,  'out_channels': [48, 96, 192, 384]},
+        "vitl": {
+            "encoder": "vitl",
+            "features": 256,
+            "out_channels": [256, 512, 1024, 1024],
+        },
+        "vitb": {
+            "encoder": "vitb",
+            "features": 128,
+            "out_channels": [96, 192, 384, 768],
+        },
+        "vits": {"encoder": "vits", "features": 64, "out_channels": [48, 96, 192, 384]},
     }
 
-    def __init__(self, encoder='vits'):
+    def __init__(self, encoder="vits"):
         super().__init__()
         self.encoder = encoder
         self.depth_anything = _FS_DepthAnything(self.model_configs[encoder])
         self.intermediate_layer_idx = {
-            'vits': [2, 5, 8, 11], 'vitb': [2, 5, 8, 11],
-            'vitl': [4, 11, 17, 23], 'vitg': [9, 19, 29, 39],
+            "vits": [2, 5, 8, 11],
+            "vitb": [2, 5, 8, 11],
+            "vitl": [4, 11, 17, 23],
+            "vitg": [9, 19, 29, 39],
         }
 
     def forward(self, x):
         h, w = x.shape[-2:]
-        features = self.depth_anything.pretrained.get_intermediate_layers(x, self.intermediate_layer_idx[self.encoder], return_class_token=True)
+        features = self.depth_anything.pretrained.get_intermediate_layers(
+            x, self.intermediate_layer_idx[self.encoder], return_class_token=True
+        )
         patch_size = self.depth_anything.pretrained.patch_size
         patch_h, patch_w = h // patch_size, w // patch_size
-        out, path_1, path_2, path_3, path_4, disp = self.depth_anything.depth_head.forward(features, patch_h, patch_w, return_intermediate=True)
-        return {'out': out, 'path_1': path_1, 'path_2': path_2, 'path_3': path_3, 'path_4': path_4, 'features': features, 'disp': disp}
+        out, path_1, path_2, path_3, path_4, disp = (
+            self.depth_anything.depth_head.forward(
+                features, patch_h, patch_w, return_intermediate=True
+            )
+        )
+        return {
+            "out": out,
+            "path_1": path_1,
+            "path_2": path_2,
+            "path_3": path_3,
+            "path_4": path_4,
+            "features": features,
+            "disp": disp,
+        }
 
 
 class _FS_ContextNetDino(_FS_MultiBasicEncoder):
-    def __init__(self, args, output_dim=[128], norm_fn='batch', downsample=3):
+    def __init__(self, args, output_dim=[128], norm_fn="batch", downsample=3):
         nn.Module.__init__(self)
         self.args = args
         self.patch_size = 14
@@ -835,10 +1340,17 @@ class _FS_ContextNetDino(_FS_MultiBasicEncoder):
         self.out_dims = output_dim
         self.norm_fn = norm_fn
 
-        norm_map = {'group': nn.GroupNorm(8, 64), 'batch': nn.BatchNorm2d(64),
-                    'instance': nn.InstanceNorm2d(64), 'layer': _FS_LayerNorm2d(64), 'none': nn.Sequential()}
+        norm_map = {
+            "group": nn.GroupNorm(8, 64),
+            "batch": nn.BatchNorm2d(64),
+            "instance": nn.InstanceNorm2d(64),
+            "layer": _FS_LayerNorm2d(64),
+            "none": nn.Sequential(),
+        }
         self.norm1 = norm_map[norm_fn]
-        self.conv1 = nn.Conv2d(3, 64, kernel_size=7, stride=1 + (downsample > 2), padding=3)
+        self.conv1 = nn.Conv2d(
+            3, 64, kernel_size=7, stride=1 + (downsample > 2), padding=3
+        )
         self.relu1 = nn.ReLU(inplace=True)
         self.in_planes = 64
         self.layer1 = self._make_layer(64, stride=1)
@@ -846,13 +1358,35 @@ class _FS_ContextNetDino(_FS_MultiBasicEncoder):
         self.layer3 = self._make_layer(128, stride=1 + (downsample > 0))
         self.layer4 = self._make_layer(128, stride=2)
         self.layer5 = self._make_layer(128, stride=2)
-        self.down = nn.Sequential(nn.Conv2d(128, 128, kernel_size=4, stride=4, padding=0), nn.BatchNorm2d(128))
-        vit_dim = _FS_DepthAnythingFeature.model_configs[self.args.vit_size]['features'] // 2
+        self.down = nn.Sequential(
+            nn.Conv2d(128, 128, kernel_size=4, stride=4, padding=0), nn.BatchNorm2d(128)
+        )
+        vit_dim = (
+            _FS_DepthAnythingFeature.model_configs[self.args.vit_size]["features"] // 2
+        )
         self.conv2 = _FS_BasicConv(128 + vit_dim, 128, kernel_size=3, padding=1)
         self.norm = nn.BatchNorm2d(256)
-        self.outputs04 = nn.ModuleList([nn.Sequential(_FS_ResidualBlock(128, 128, norm_fn, stride=1), nn.Conv2d(128, dim[2], 3, padding=1)) for dim in output_dim])
-        self.outputs08 = nn.ModuleList([nn.Sequential(_FS_ResidualBlock(128, 128, norm_fn, stride=1), nn.Conv2d(128, dim[1], 3, padding=1)) for dim in output_dim])
-        self.outputs16 = nn.ModuleList([nn.Conv2d(128, dim[0], 3, padding=1) for dim in output_dim])
+        self.outputs04 = nn.ModuleList(
+            [
+                nn.Sequential(
+                    _FS_ResidualBlock(128, 128, norm_fn, stride=1),
+                    nn.Conv2d(128, dim[2], 3, padding=1),
+                )
+                for dim in output_dim
+            ]
+        )
+        self.outputs08 = nn.ModuleList(
+            [
+                nn.Sequential(
+                    _FS_ResidualBlock(128, 128, norm_fn, stride=1),
+                    nn.Conv2d(128, dim[1], 3, padding=1),
+                )
+                for dim in output_dim
+            ]
+        )
+        self.outputs16 = nn.ModuleList(
+            [nn.Conv2d(128, dim[0], 3, padding=1) for dim in output_dim]
+        )
 
     def forward(self, x_in, vit_feat, dual_inp=False, num_layers=3):
         B, C, H, W = x_in.shape
@@ -873,21 +1407,43 @@ class _FS_Feature(nn.Module):
         super().__init__()
         self.args = args
         import timm
-        model = timm.create_model('edgenext_small', pretrained=True, features_only=False)
+
+        model = timm.create_model(
+            "edgenext_small", pretrained=True, features_only=False
+        )
         self.stem = model.stem
         self.stages = model.stages
         chans = [48, 96, 160, 304]
         self.chans = chans
         self.dino = _FS_DepthAnythingFeature(encoder=self.args.vit_size)
         self.dino = _fs_freeze_model(self.dino)
-        vit_feat_dim = _FS_DepthAnythingFeature.model_configs[self.args.vit_size]['features'] // 2
+        vit_feat_dim = (
+            _FS_DepthAnythingFeature.model_configs[self.args.vit_size]["features"] // 2
+        )
         self.deconv32_16 = _FS_Conv2x_IN(chans[3], chans[2], deconv=True, concat=True)
-        self.deconv16_8 = _FS_Conv2x_IN(chans[2] * 2, chans[1], deconv=True, concat=True)
+        self.deconv16_8 = _FS_Conv2x_IN(
+            chans[2] * 2, chans[1], deconv=True, concat=True
+        )
         self.deconv8_4 = _FS_Conv2x_IN(chans[1] * 2, chans[0], deconv=True, concat=True)
         self.conv4 = nn.Sequential(
-            _FS_BasicConv(chans[0] * 2 + vit_feat_dim, chans[0] * 2 + vit_feat_dim, kernel_size=3, stride=1, padding=1, norm='instance'),
-            _FS_ResidualBlock(chans[0] * 2 + vit_feat_dim, chans[0] * 2 + vit_feat_dim, norm_fn='instance'),
-            _FS_ResidualBlock(chans[0] * 2 + vit_feat_dim, chans[0] * 2 + vit_feat_dim, norm_fn='instance'),
+            _FS_BasicConv(
+                chans[0] * 2 + vit_feat_dim,
+                chans[0] * 2 + vit_feat_dim,
+                kernel_size=3,
+                stride=1,
+                padding=1,
+                norm="instance",
+            ),
+            _FS_ResidualBlock(
+                chans[0] * 2 + vit_feat_dim,
+                chans[0] * 2 + vit_feat_dim,
+                norm_fn="instance",
+            ),
+            _FS_ResidualBlock(
+                chans[0] * 2 + vit_feat_dim,
+                chans[0] * 2 + vit_feat_dim,
+                norm_fn="instance",
+            ),
         )
         self.patch_size = 14
         self.d_out = [chans[0] * 2 + vit_feat_dim, chans[1] * 2, chans[2] * 2, chans[3]]
@@ -895,12 +1451,18 @@ class _FS_Feature(nn.Module):
     def forward(self, x):
         B, C, H, W = x.shape
         divider = np.lcm(self.patch_size, 16)
-        H_resize, W_resize = _fs_get_resize_keep_aspect_ratio(H, W, divider=divider, max_H=1344, max_W=1344)
-        x_in_ = F.interpolate(x, size=(H_resize, W_resize), mode='bicubic', align_corners=False)
+        H_resize, W_resize = _fs_get_resize_keep_aspect_ratio(
+            H, W, divider=divider, max_H=1344, max_W=1344
+        )
+        x_in_ = F.interpolate(
+            x, size=(H_resize, W_resize), mode="bicubic", align_corners=False
+        )
         self.dino = self.dino.eval()
         with torch.no_grad():
             output = self.dino(x_in_)
-        vit_feat = F.interpolate(output['out'], size=(H // 4, W // 4), mode='bilinear', align_corners=True)
+        vit_feat = F.interpolate(
+            output["out"], size=(H // 4, W // 4), mode="bilinear", align_corners=True
+        )
         x = self.stem(x)
         x4 = self.stages[0](x)
         x8 = self.stages[1](x4)
@@ -917,6 +1479,7 @@ class _FS_Feature(nn.Module):
 # Section 5 — Geometry  (from core/geometry.py)
 # ===========================================================================
 
+
 class _FS_Combined_Geo_Encoding_Volume:
     def __init__(self, init_fmap1, init_fmap2, geo_volume, num_levels=2, dx=None):
         self.num_levels = num_levels
@@ -926,7 +1489,9 @@ class _FS_Combined_Geo_Encoding_Volume:
         init_corr = _FS_Combined_Geo_Encoding_Volume.corr(init_fmap1, init_fmap2)
         b, h, w, _, w2 = init_corr.shape
         b, c, d, h, w = geo_volume.shape
-        geo_volume = geo_volume.permute(0, 3, 4, 1, 2).reshape(b * h * w, c, 1, d).contiguous()
+        geo_volume = (
+            geo_volume.permute(0, 3, 4, 1, 2).reshape(b * h * w, c, 1, d).contiguous()
+        )
         init_corr = init_corr.reshape(b * h * w, 1, 1, w2)
         self.geo_volume_pyramid.append(geo_volume)
         self.init_corr_pyramid.append(init_corr)
@@ -943,13 +1508,21 @@ class _FS_Combined_Geo_Encoding_Volume:
         out_pyramid = []
         for i in range(self.num_levels):
             geo_volume = self.geo_volume_pyramid[i]
-            x0 = self.dx + disp.reshape(b * h * w, 1, 1, 1) / 2 ** i
+            x0 = self.dx + disp.reshape(b * h * w, 1, 1, 1) / 2**i
             y0 = torch.zeros_like(x0)
-            geo_volume = _fs_bilinear_sampler(geo_volume, torch.cat([x0, y0], dim=-1), low_memory=low_memory)
+            geo_volume = _fs_bilinear_sampler(
+                geo_volume, torch.cat([x0, y0], dim=-1), low_memory=low_memory
+            )
             geo_volume = geo_volume.reshape(b, h, w, -1)
             init_corr = self.init_corr_pyramid[i]
-            init_x0 = coords.reshape(b * h * w, 1, 1, 1) / 2 ** i - disp.reshape(b * h * w, 1, 1, 1) / 2 ** i + self.dx
-            init_corr = _fs_bilinear_sampler(init_corr, torch.cat([init_x0, y0], dim=-1), low_memory=low_memory)
+            init_x0 = (
+                coords.reshape(b * h * w, 1, 1, 1) / 2**i
+                - disp.reshape(b * h * w, 1, 1, 1) / 2**i
+                + self.dx
+            )
+            init_corr = _fs_bilinear_sampler(
+                init_corr, torch.cat([init_x0, y0], dim=-1), low_memory=low_memory
+            )
             init_corr = init_corr.reshape(b, h, w, -1)
             out_pyramid.extend([geo_volume, init_corr])
         return torch.cat(out_pyramid, dim=-1).permute(0, 3, 1, 2).contiguous()
@@ -959,13 +1532,18 @@ class _FS_Combined_Geo_Encoding_Volume:
         B, D, H, W1 = fmap1.shape
         _, _, _, W2 = fmap2.shape
         with torch.cuda.amp.autocast(enabled=False):
-            corr = torch.einsum('aijk,aijh->ajkh', F.normalize(fmap1.float(), dim=1), F.normalize(fmap2.float(), dim=1))
+            corr = torch.einsum(
+                "aijk,aijh->ajkh",
+                F.normalize(fmap1.float(), dim=1),
+                F.normalize(fmap2.float(), dim=1),
+            )
         return corr.reshape(B, H, W1, 1, W2)
 
 
 # ===========================================================================
 # Section 6 — Update  (from core/update.py)
 # ===========================================================================
+
 
 class _FS_DispHead(nn.Module):
     def __init__(self, input_dim=128, hidden_dim=256, output_dim=1):
@@ -985,9 +1563,15 @@ class _FS_DispHead(nn.Module):
 class _FS_RaftConvGRU(nn.Module):
     def __init__(self, hidden_dim=128, input_dim=256, kernel_size=3):
         super().__init__()
-        self.convz = nn.Conv2d(hidden_dim + input_dim, hidden_dim, kernel_size, padding=kernel_size // 2)
-        self.convr = nn.Conv2d(hidden_dim + input_dim, hidden_dim, kernel_size, padding=kernel_size // 2)
-        self.convq = nn.Conv2d(hidden_dim + input_dim, hidden_dim, kernel_size, padding=kernel_size // 2)
+        self.convz = nn.Conv2d(
+            hidden_dim + input_dim, hidden_dim, kernel_size, padding=kernel_size // 2
+        )
+        self.convr = nn.Conv2d(
+            hidden_dim + input_dim, hidden_dim, kernel_size, padding=kernel_size // 2
+        )
+        self.convq = nn.Conv2d(
+            hidden_dim + input_dim, hidden_dim, kernel_size, padding=kernel_size // 2
+        )
 
     def forward(self, h, x, hx):
         z = torch.sigmoid(self.convz(hx))
@@ -997,10 +1581,24 @@ class _FS_RaftConvGRU(nn.Module):
 
 
 class _FS_SelectiveConvGRU(nn.Module):
-    def __init__(self, hidden_dim=128, input_dim=256, small_kernel_size=1, large_kernel_size=3, patch_size=None):
+    def __init__(
+        self,
+        hidden_dim=128,
+        input_dim=256,
+        small_kernel_size=1,
+        large_kernel_size=3,
+        patch_size=None,
+    ):
         super().__init__()
-        self.conv0 = nn.Sequential(nn.Conv2d(input_dim, input_dim, kernel_size=3, padding=1), nn.ReLU())
-        self.conv1 = nn.Sequential(nn.Conv2d(input_dim + hidden_dim, input_dim + hidden_dim, kernel_size=3, padding=1), nn.ReLU())
+        self.conv0 = nn.Sequential(
+            nn.Conv2d(input_dim, input_dim, kernel_size=3, padding=1), nn.ReLU()
+        )
+        self.conv1 = nn.Sequential(
+            nn.Conv2d(
+                input_dim + hidden_dim, input_dim + hidden_dim, kernel_size=3, padding=1
+            ),
+            nn.ReLU(),
+        )
         self.small_gru = _FS_RaftConvGRU(hidden_dim, input_dim, small_kernel_size)
         self.large_gru = _FS_RaftConvGRU(hidden_dim, input_dim, large_kernel_size)
 
@@ -1024,12 +1622,21 @@ class _FS_BasicMotionEncoder(nn.Module):
     def forward(self, disp, corr):
         cor = F.relu(self.convc2(F.relu(self.convc1(corr))))
         disp_ = F.relu(self.convd2(F.relu(self.convd1(disp))))
-        return torch.cat([F.relu(self.conv(torch.cat([cor, disp_], dim=1))), disp], dim=1)
+        return torch.cat(
+            [F.relu(self.conv(torch.cat([cor, disp_], dim=1))), disp], dim=1
+        )
 
 
-def _fs_pool2x(x): return F.avg_pool2d(x, 3, stride=2, padding=1)
-def _fs_pool4x(x): return F.avg_pool2d(x, 5, stride=4, padding=1)
-def _fs_interp(x, dest): return F.interpolate(x, dest.shape[2:], mode='bilinear', align_corners=True)
+def _fs_pool2x(x):
+    return F.avg_pool2d(x, 3, stride=2, padding=1)
+
+
+def _fs_pool4x(x):
+    return F.avg_pool2d(x, 5, stride=4, padding=1)
+
+
+def _fs_interp(x, dest):
+    return F.interpolate(x, dest.shape[2:], mode="bilinear", align_corners=True)
 
 
 class _FS_BasicSelectiveMultiUpdateBlock(nn.Module):
@@ -1040,12 +1647,18 @@ class _FS_BasicSelectiveMultiUpdateBlock(nn.Module):
         if args.n_gru_layers == 3:
             self.gru16 = _FS_SelectiveConvGRU(hidden_dim, hidden_dim * 2)
         if args.n_gru_layers >= 2:
-            self.gru08 = _FS_SelectiveConvGRU(hidden_dim, hidden_dim * (args.n_gru_layers == 3) + hidden_dim * 2)
-        self.gru04 = _FS_SelectiveConvGRU(hidden_dim, hidden_dim * (args.n_gru_layers > 1) + hidden_dim * 2)
+            self.gru08 = _FS_SelectiveConvGRU(
+                hidden_dim, hidden_dim * (args.n_gru_layers == 3) + hidden_dim * 2
+            )
+        self.gru04 = _FS_SelectiveConvGRU(
+            hidden_dim, hidden_dim * (args.n_gru_layers > 1) + hidden_dim * 2
+        )
         self.disp_head = _FS_DispHead(hidden_dim, 256)
         self.mask = nn.Sequential(
-            nn.Conv2d(128, 64, 3, padding=1), nn.ReLU(inplace=True),
-            nn.Conv2d(64, 32, 3, padding=1), nn.ReLU(inplace=True),
+            nn.Conv2d(128, 64, 3, padding=1),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(64, 32, 3, padding=1),
+            nn.ReLU(inplace=True),
         )
 
     def forward(self, net, inp, corr, disp, att):
@@ -1053,14 +1666,22 @@ class _FS_BasicSelectiveMultiUpdateBlock(nn.Module):
             net[2] = self.gru16(att[2], net[2], inp[2], _fs_pool2x(net[1]))
         if self.args.n_gru_layers >= 2:
             if self.args.n_gru_layers > 2:
-                net[1] = self.gru08(att[1], net[1], inp[1], _fs_pool2x(net[0]), _fs_interp(net[2], net[1]))
+                net[1] = self.gru08(
+                    att[1],
+                    net[1],
+                    inp[1],
+                    _fs_pool2x(net[0]),
+                    _fs_interp(net[2], net[1]),
+                )
             else:
                 net[1] = self.gru08(att[1], net[1], inp[1], _fs_pool2x(net[0]))
         motion_features = torch.cat([inp[0], self.encoder(disp, corr)], dim=1)
         if self.args.n_gru_layers > 1:
-            net[0] = self.gru04(att[0], net[0], motion_features, _fs_interp(net[1], net[0]))
+            net[0] = self.gru04(
+                att[0], net[0], motion_features, _fs_interp(net[1], net[0])
+            )
         delta_disp = self.disp_head(net[0])
-        mask = .25 * self.mask(net[0])
+        mask = 0.25 * self.mask(net[0])
         return net, mask, delta_disp
 
 
@@ -1068,8 +1689,11 @@ class _FS_BasicSelectiveMultiUpdateBlock(nn.Module):
 # Section 7 — FoundationStereo net  (from core/foundation_stereo.py)
 # ===========================================================================
 
+
 def _fs_normalize_image(img):
-    tf = torchvision.transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225], inplace=False)
+    tf = torchvision.transforms.Normalize(
+        mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225], inplace=False
+    )
     return tf(img / 255.0).contiguous()
 
 
@@ -1077,17 +1701,150 @@ class _FS_Hourglass(nn.Module):
     def __init__(self, cfg, in_channels, feat_dims=None):
         super().__init__()
         self.cfg = cfg
-        self.conv1 = nn.Sequential(_FS_BasicConv(in_channels, in_channels * 2, is_3d=True, bn=True, relu=True, kernel_size=3, padding=1, stride=2, dilation=1), _FS_Conv3dNormActReduced(in_channels * 2, in_channels * 2, kernel_size=3, kernel_disp=17))
-        self.conv2 = nn.Sequential(_FS_BasicConv(in_channels * 2, in_channels * 4, is_3d=True, bn=True, relu=True, kernel_size=3, padding=1, stride=2, dilation=1), _FS_Conv3dNormActReduced(in_channels * 4, in_channels * 4, kernel_size=3, kernel_disp=17))
-        self.conv3 = nn.Sequential(_FS_BasicConv(in_channels * 4, in_channels * 6, is_3d=True, bn=True, relu=True, kernel_size=3, padding=1, stride=2, dilation=1), _FS_Conv3dNormActReduced(in_channels * 6, in_channels * 6, kernel_size=3, kernel_disp=17))
-        self.conv3_up = _FS_BasicConv(in_channels * 6, in_channels * 4, deconv=True, is_3d=True, bn=True, relu=True, kernel_size=(4, 4, 4), padding=(1, 1, 1), stride=(2, 2, 2))
-        self.conv2_up = _FS_BasicConv(in_channels * 4, in_channels * 2, deconv=True, is_3d=True, bn=True, relu=True, kernel_size=(4, 4, 4), padding=(1, 1, 1), stride=(2, 2, 2))
-        self.conv1_up = _FS_BasicConv(in_channels * 2, in_channels, deconv=True, is_3d=True, bn=True, relu=True, kernel_size=(4, 4, 4), padding=(1, 1, 1), stride=(2, 2, 2))
-        self.conv_out = nn.Sequential(_FS_Conv3dNormActReduced(in_channels, in_channels, kernel_size=3, kernel_disp=17), _FS_Conv3dNormActReduced(in_channels, in_channels, kernel_size=3, kernel_disp=17))
-        self.agg_0 = nn.Sequential(_FS_BasicConv(in_channels * 8, in_channels * 4, is_3d=True, kernel_size=1, padding=0, stride=1), _FS_Conv3dNormActReduced(in_channels * 4, in_channels * 4, kernel_size=3, kernel_disp=17), _FS_Conv3dNormActReduced(in_channels * 4, in_channels * 4, kernel_size=3, kernel_disp=17))
-        self.agg_1 = nn.Sequential(_FS_BasicConv(in_channels * 4, in_channels * 2, is_3d=True, kernel_size=1, padding=0, stride=1), _FS_Conv3dNormActReduced(in_channels * 2, in_channels * 2, kernel_size=3, kernel_disp=17), _FS_Conv3dNormActReduced(in_channels * 2, in_channels * 2, kernel_size=3, kernel_disp=17))
-        self.atts = nn.ModuleDict({"4": _FS_CostVolumeDisparityAttention(d_model=in_channels, nhead=4, dim_feedforward=in_channels, norm_first=False, num_transformer=4, max_len=self.cfg['max_disp'] // 16)})
-        self.conv_patch = nn.Sequential(nn.Conv3d(in_channels, in_channels, kernel_size=4, stride=4, padding=0, groups=in_channels), nn.BatchNorm3d(in_channels))
+        self.conv1 = nn.Sequential(
+            _FS_BasicConv(
+                in_channels,
+                in_channels * 2,
+                is_3d=True,
+                bn=True,
+                relu=True,
+                kernel_size=3,
+                padding=1,
+                stride=2,
+                dilation=1,
+            ),
+            _FS_Conv3dNormActReduced(
+                in_channels * 2, in_channels * 2, kernel_size=3, kernel_disp=17
+            ),
+        )
+        self.conv2 = nn.Sequential(
+            _FS_BasicConv(
+                in_channels * 2,
+                in_channels * 4,
+                is_3d=True,
+                bn=True,
+                relu=True,
+                kernel_size=3,
+                padding=1,
+                stride=2,
+                dilation=1,
+            ),
+            _FS_Conv3dNormActReduced(
+                in_channels * 4, in_channels * 4, kernel_size=3, kernel_disp=17
+            ),
+        )
+        self.conv3 = nn.Sequential(
+            _FS_BasicConv(
+                in_channels * 4,
+                in_channels * 6,
+                is_3d=True,
+                bn=True,
+                relu=True,
+                kernel_size=3,
+                padding=1,
+                stride=2,
+                dilation=1,
+            ),
+            _FS_Conv3dNormActReduced(
+                in_channels * 6, in_channels * 6, kernel_size=3, kernel_disp=17
+            ),
+        )
+        self.conv3_up = _FS_BasicConv(
+            in_channels * 6,
+            in_channels * 4,
+            deconv=True,
+            is_3d=True,
+            bn=True,
+            relu=True,
+            kernel_size=(4, 4, 4),
+            padding=(1, 1, 1),
+            stride=(2, 2, 2),
+        )
+        self.conv2_up = _FS_BasicConv(
+            in_channels * 4,
+            in_channels * 2,
+            deconv=True,
+            is_3d=True,
+            bn=True,
+            relu=True,
+            kernel_size=(4, 4, 4),
+            padding=(1, 1, 1),
+            stride=(2, 2, 2),
+        )
+        self.conv1_up = _FS_BasicConv(
+            in_channels * 2,
+            in_channels,
+            deconv=True,
+            is_3d=True,
+            bn=True,
+            relu=True,
+            kernel_size=(4, 4, 4),
+            padding=(1, 1, 1),
+            stride=(2, 2, 2),
+        )
+        self.conv_out = nn.Sequential(
+            _FS_Conv3dNormActReduced(
+                in_channels, in_channels, kernel_size=3, kernel_disp=17
+            ),
+            _FS_Conv3dNormActReduced(
+                in_channels, in_channels, kernel_size=3, kernel_disp=17
+            ),
+        )
+        self.agg_0 = nn.Sequential(
+            _FS_BasicConv(
+                in_channels * 8,
+                in_channels * 4,
+                is_3d=True,
+                kernel_size=1,
+                padding=0,
+                stride=1,
+            ),
+            _FS_Conv3dNormActReduced(
+                in_channels * 4, in_channels * 4, kernel_size=3, kernel_disp=17
+            ),
+            _FS_Conv3dNormActReduced(
+                in_channels * 4, in_channels * 4, kernel_size=3, kernel_disp=17
+            ),
+        )
+        self.agg_1 = nn.Sequential(
+            _FS_BasicConv(
+                in_channels * 4,
+                in_channels * 2,
+                is_3d=True,
+                kernel_size=1,
+                padding=0,
+                stride=1,
+            ),
+            _FS_Conv3dNormActReduced(
+                in_channels * 2, in_channels * 2, kernel_size=3, kernel_disp=17
+            ),
+            _FS_Conv3dNormActReduced(
+                in_channels * 2, in_channels * 2, kernel_size=3, kernel_disp=17
+            ),
+        )
+        self.atts = nn.ModuleDict(
+            {
+                "4": _FS_CostVolumeDisparityAttention(
+                    d_model=in_channels,
+                    nhead=4,
+                    dim_feedforward=in_channels,
+                    norm_first=False,
+                    num_transformer=4,
+                    max_len=self.cfg["max_disp"] // 16,
+                )
+            }
+        )
+        self.conv_patch = nn.Sequential(
+            nn.Conv3d(
+                in_channels,
+                in_channels,
+                kernel_size=4,
+                stride=4,
+                padding=0,
+                groups=in_channels,
+            ),
+            nn.BatchNorm3d(in_channels),
+        )
         self.feature_att_8 = _FS_FeatureAtt(in_channels * 2, feat_dims[1])
         self.feature_att_16 = _FS_FeatureAtt(in_channels * 4, feat_dims[2])
         self.feature_att_32 = _FS_FeatureAtt(in_channels * 6, feat_dims[3])
@@ -1099,11 +1856,20 @@ class _FS_Hourglass(nn.Module):
         conv2 = self.feature_att_16(self.conv2(conv1), features[2])
         conv3 = self.feature_att_32(self.conv3(conv2), features[3])
         conv3_up = self.conv3_up(conv3)
-        conv2 = self.feature_att_up_16(self.agg_0(torch.cat((conv3_up, conv2), dim=1)), features[2])
+        conv2 = self.feature_att_up_16(
+            self.agg_0(torch.cat((conv3_up, conv2), dim=1)), features[2]
+        )
         conv2_up = self.conv2_up(conv2)
-        conv1 = self.feature_att_up_8(self.agg_1(torch.cat((conv2_up, conv1), dim=1)), features[1])
+        conv1 = self.feature_att_up_8(
+            self.agg_1(torch.cat((conv2_up, conv1), dim=1)), features[1]
+        )
         conv = self.conv1_up(conv1)
-        x = F.interpolate(self.atts["4"](self.conv_patch(x)), scale_factor=4, mode='trilinear', align_corners=False)
+        x = F.interpolate(
+            self.atts["4"](self.conv_patch(x)),
+            scale_factor=4,
+            mode="trilinear",
+            align_corners=False,
+        )
         return self.conv_out(conv + x)
 
 
@@ -1117,34 +1883,89 @@ class _FS_Net(nn.Module):
         self.cv_group = 8
         volume_dim = 28
 
-        self.cnet = _FS_ContextNetDino(args, output_dim=[args.hidden_dims, context_dims], downsample=args.n_downsample)
-        self.update_block = _FS_BasicSelectiveMultiUpdateBlock(self.args, self.args.hidden_dims[0], volume_dim=volume_dim)
+        self.cnet = _FS_ContextNetDino(
+            args,
+            output_dim=[args.hidden_dims, context_dims],
+            downsample=args.n_downsample,
+        )
+        self.update_block = _FS_BasicSelectiveMultiUpdateBlock(
+            self.args, self.args.hidden_dims[0], volume_dim=volume_dim
+        )
         self.sam = _FS_SpatialAttentionExtractor()
         self.cam = _FS_ChannelAttentionEnhancement(self.args.hidden_dims[0])
-        self.context_zqr_convs = nn.ModuleList([nn.Conv2d(context_dims[i], args.hidden_dims[i] * 3, kernel_size=3, padding=1) for i in range(self.args.n_gru_layers)])
+        self.context_zqr_convs = nn.ModuleList(
+            [
+                nn.Conv2d(
+                    context_dims[i], args.hidden_dims[i] * 3, kernel_size=3, padding=1
+                )
+                for i in range(self.args.n_gru_layers)
+            ]
+        )
         self.feature = _FS_Feature(args)
         self.proj_cmb = nn.Conv2d(self.feature.d_out[0], 12, kernel_size=1, padding=0)
-        self.stem_2 = nn.Sequential(_FS_BasicConv_IN(3, 32, kernel_size=3, stride=2, padding=1), nn.Conv2d(32, 32, 3, 1, 1, bias=False), nn.InstanceNorm2d(32), nn.ReLU())
-        self.stem_4 = nn.Sequential(_FS_BasicConv_IN(32, 48, kernel_size=3, stride=2, padding=1), nn.Conv2d(48, 48, 3, 1, 1, bias=False), nn.InstanceNorm2d(48), nn.ReLU())
+        self.stem_2 = nn.Sequential(
+            _FS_BasicConv_IN(3, 32, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(32, 32, 3, 1, 1, bias=False),
+            nn.InstanceNorm2d(32),
+            nn.ReLU(),
+        )
+        self.stem_4 = nn.Sequential(
+            _FS_BasicConv_IN(32, 48, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(48, 48, 3, 1, 1, bias=False),
+            nn.InstanceNorm2d(48),
+            nn.ReLU(),
+        )
         self.spx_2_gru = _FS_Conv2x(32, 32, True, bn=False)
-        self.spx_gru = nn.Sequential(nn.ConvTranspose2d(2 * 32, 9, kernel_size=4, stride=2, padding=1))
-        self.corr_stem = nn.Sequential(nn.Conv3d(32, volume_dim, kernel_size=1), _FS_BasicConv(volume_dim, volume_dim, kernel_size=3, padding=1, is_3d=True), _FS_ResnetBasicBlock3D(volume_dim, volume_dim, kernel_size=3, stride=1, padding=1), _FS_ResnetBasicBlock3D(volume_dim, volume_dim, kernel_size=3, stride=1, padding=1))
+        self.spx_gru = nn.Sequential(
+            nn.ConvTranspose2d(2 * 32, 9, kernel_size=4, stride=2, padding=1)
+        )
+        self.corr_stem = nn.Sequential(
+            nn.Conv3d(32, volume_dim, kernel_size=1),
+            _FS_BasicConv(volume_dim, volume_dim, kernel_size=3, padding=1, is_3d=True),
+            _FS_ResnetBasicBlock3D(
+                volume_dim, volume_dim, kernel_size=3, stride=1, padding=1
+            ),
+            _FS_ResnetBasicBlock3D(
+                volume_dim, volume_dim, kernel_size=3, stride=1, padding=1
+            ),
+        )
         self.corr_feature_att = _FS_FeatureAtt(volume_dim, self.feature.d_out[0])
-        self.cost_agg = _FS_Hourglass(cfg=self.args, in_channels=volume_dim, feat_dims=self.feature.d_out)
-        self.classifier = nn.Sequential(_FS_BasicConv(volume_dim, volume_dim // 2, kernel_size=3, padding=1, is_3d=True), _FS_ResnetBasicBlock3D(volume_dim // 2, volume_dim // 2, kernel_size=3, stride=1, padding=1), nn.Conv3d(volume_dim // 2, 1, kernel_size=7, padding=3))
+        self.cost_agg = _FS_Hourglass(
+            cfg=self.args, in_channels=volume_dim, feat_dims=self.feature.d_out
+        )
+        self.classifier = nn.Sequential(
+            _FS_BasicConv(
+                volume_dim, volume_dim // 2, kernel_size=3, padding=1, is_3d=True
+            ),
+            _FS_ResnetBasicBlock3D(
+                volume_dim // 2, volume_dim // 2, kernel_size=3, stride=1, padding=1
+            ),
+            nn.Conv3d(volume_dim // 2, 1, kernel_size=7, padding=3),
+        )
         r = self.args.corr_radius
-        self.dx = torch.linspace(-r, r, 2 * r + 1, requires_grad=False).reshape(1, 1, 2 * r + 1, 1)
+        self.dx = torch.linspace(-r, r, 2 * r + 1, requires_grad=False).reshape(
+            1, 1, 2 * r + 1, 1
+        )
 
     def upsample_disp(self, disp, mask_feat_4, stem_2x):
         with autocast(enabled=self.args.mixed_precision):
             xspx = self.spx_2_gru(mask_feat_4, stem_2x)
             spx_pred = F.softmax(self.spx_gru(xspx), 1)
-            up_disp = _fs_context_upsample(disp * 4., spx_pred).unsqueeze(1)
+            up_disp = _fs_context_upsample(disp * 4.0, spx_pred).unsqueeze(1)
         return up_disp.float()
 
-    def forward(self, image1, image2, iters=12, flow_init=None, test_mode=False, low_memory=False, init_disp=None):
+    def forward(
+        self,
+        image1,
+        image2,
+        iters=12,
+        flow_init=None,
+        test_mode=False,
+        low_memory=False,
+        init_disp=None,
+    ):
         B = len(image1)
-        low_memory = low_memory or (self.args.get('low_memory', False))
+        low_memory = low_memory or (self.args.get("low_memory", False))
         image1 = _fs_normalize_image(image1)
         image2 = _fs_normalize_image(image2)
         with autocast(enabled=self.args.mixed_precision):
@@ -1153,24 +1974,47 @@ class _FS_Net(nn.Module):
             features_left = [o[:B] for o in out]
             features_right = [o[B:] for o in out]
             stem_2x = self.stem_2(image1)
-            gwc_volume = _fs_build_gwc_volume(features_left[0], features_right[0], self.args.max_disp // 4, self.cv_group)
+            gwc_volume = _fs_build_gwc_volume(
+                features_left[0],
+                features_right[0],
+                self.args.max_disp // 4,
+                self.cv_group,
+            )
             left_tmp = self.proj_cmb(features_left[0])
             right_tmp = self.proj_cmb(features_right[0])
-            concat_volume = _fs_build_concat_volume(left_tmp, right_tmp, maxdisp=self.args.max_disp // 4)
+            concat_volume = _fs_build_concat_volume(
+                left_tmp, right_tmp, maxdisp=self.args.max_disp // 4
+            )
             del left_tmp, right_tmp
             comb_volume = self.corr_stem(torch.cat([gwc_volume, concat_volume], dim=1))
-            comb_volume = self.cost_agg(self.corr_feature_att(comb_volume, features_left[0]), features_left)
+            comb_volume = self.cost_agg(
+                self.corr_feature_att(comb_volume, features_left[0]), features_left
+            )
             prob = F.softmax(self.classifier(comb_volume).squeeze(1), dim=1)
             if init_disp is None:
                 init_disp = _fs_disparity_regression(prob, self.args.max_disp // 4)
-            cnet_list = list(self.cnet(image1, vit_feat=vit_feat, num_layers=self.args.n_gru_layers))
+            cnet_list = list(
+                self.cnet(image1, vit_feat=vit_feat, num_layers=self.args.n_gru_layers)
+            )
             net_list = [torch.tanh(x[0]) for x in cnet_list]
-            inp_list = [self.cam(torch.relu(x[1])) * torch.relu(x[1]) for x in cnet_list]
+            inp_list = [
+                self.cam(torch.relu(x[1])) * torch.relu(x[1]) for x in cnet_list
+            ]
             att = [self.sam(x) for x in inp_list]
 
-        geo_fn = _FS_Combined_Geo_Encoding_Volume(features_left[0].float(), features_right[0].float(), comb_volume.float(), num_levels=self.args.corr_levels, dx=self.dx)
+        geo_fn = _FS_Combined_Geo_Encoding_Volume(
+            features_left[0].float(),
+            features_right[0].float(),
+            comb_volume.float(),
+            num_levels=self.args.corr_levels,
+            dx=self.dx,
+        )
         b, c, h, w = features_left[0].shape
-        coords = torch.arange(w, dtype=torch.float, device=init_disp.device).reshape(1, 1, w, 1).repeat(b, h, 1, 1)
+        coords = (
+            torch.arange(w, dtype=torch.float, device=init_disp.device)
+            .reshape(1, 1, w, 1)
+            .repeat(b, h, 1, 1)
+        )
         disp = init_disp.float()
         disp_preds = []
 
@@ -1178,11 +2022,15 @@ class _FS_Net(nn.Module):
             disp = disp.detach()
             geo_feat = geo_fn(disp, coords, low_memory=low_memory)
             with autocast(enabled=self.args.mixed_precision):
-                net_list, mask_feat_4, delta_disp = self.update_block(net_list, inp_list, geo_feat, disp, att)
+                net_list, mask_feat_4, delta_disp = self.update_block(
+                    net_list, inp_list, geo_feat, disp, att
+                )
             disp = disp + delta_disp.float()
             if test_mode and itr < iters - 1:
                 continue
-            disp_up = self.upsample_disp(disp.float(), mask_feat_4.float(), stem_2x.float())
+            disp_up = self.upsample_disp(
+                disp.float(), mask_feat_4.float(), stem_2x.float()
+            )
             disp_preds.append(disp_up)
 
         if test_mode:
@@ -1194,12 +2042,14 @@ class _FS_Net(nn.Module):
 # Section 8 — _FSArgs + config → args conversion
 # ===========================================================================
 
+
 class _FSArgs:
     """Namespace supporting both attribute access and dict-style .get() / [key].
 
     FoundationStereo accesses args as ``args.hidden_dims`` (attribute) AND
     ``self.cfg['max_disp']`` (dict key), so SimpleNamespace alone is insufficient.
     """
+
     def __init__(self, **kwargs):
         self.__dict__.update(kwargs)
 
@@ -1218,21 +2068,22 @@ class _FSArgs:
 
 def _config_to_fs_args(config: FoundationStereoConfig) -> _FSArgs:
     return _FSArgs(
-        hidden_dims     = config.hidden_dims,
-        max_disp        = config.max_disp,
-        n_gru_layers    = config.n_gru_layers,
-        corr_levels     = config.corr_levels,
-        corr_radius     = config.corr_radius,
-        n_downsample    = config.n_downsample,
-        mixed_precision = config.mixed_precision,
-        vit_size        = config.vit_size,
-        low_memory      = config.low_memory,
+        hidden_dims=config.hidden_dims,
+        max_disp=config.max_disp,
+        n_gru_layers=config.n_gru_layers,
+        corr_levels=config.corr_levels,
+        corr_radius=config.corr_radius,
+        n_downsample=config.n_downsample,
+        mixed_precision=config.mixed_precision,
+        vit_size=config.vit_size,
+        low_memory=config.low_memory,
     )
 
 
 # ===========================================================================
 # Section 9 — Public wrapper
 # ===========================================================================
+
 
 class FoundationStereoModel(BaseStereoModel):
     """BaseStereoModel wrapper around the inlined FoundationStereo network."""
@@ -1251,25 +2102,35 @@ class FoundationStereoModel(BaseStereoModel):
             Training: List[Tensor(B, H, W)] — one per GRU iteration.
             Inference: Tensor(B, H, W) — final disparity in pixels.
         """
-        mean = torch.tensor(self.config.mean, device=left.device, dtype=left.dtype).view(1, 3, 1, 1)
-        std  = torch.tensor(self.config.std,  device=left.device, dtype=left.dtype).view(1, 3, 1, 1)
-        left_255  = (left  * std + mean) * 255.0
+        mean = torch.tensor(
+            self.config.mean, device=left.device, dtype=left.dtype
+        ).view(1, 3, 1, 1)
+        std = torch.tensor(self.config.std, device=left.device, dtype=left.dtype).view(
+            1, 3, 1, 1
+        )
+        left_255 = (left * std + mean) * 255.0
         right_255 = (right * std + mean) * 255.0
 
         padder = _FS_InputPadder(left_255.shape, divis_by=32)
         left_255, right_255 = padder.pad(left_255, right_255)
 
         if self.training:
-            init_disp, disp_preds = self.net(left_255, right_255, iters=12, test_mode=False)
+            init_disp, disp_preds = self.net(
+                left_255, right_255, iters=12, test_mode=False
+            )
             return [padder.unpad(p).squeeze(1) for p in disp_preds]
         else:
             disp_up = self.net(left_255, right_255, iters=12, test_mode=True)
             return padder.unpad(disp_up.float()).squeeze(1)
 
     @classmethod
-    def _load_pretrained_weights(cls, model_id: str, device: str = "cpu", for_training: bool = False, **kwargs) -> "FoundationStereoModel":
-        _GDRIVE_URL  = "https://drive.google.com/drive/folders/1VhPebc_mMxWKccrv7pdQLTvXYVcLYpsf"
-        _CKPT_FNAME  = "model_best_bp2.pth"
+    def _load_pretrained_weights(
+        cls, model_id: str, device: str = "cpu", for_training: bool = False, **kwargs
+    ) -> "FoundationStereoModel":
+        _GDRIVE_URL = (
+            "https://drive.google.com/drive/folders/1VhPebc_mMxWKccrv7pdQLTvXYVcLYpsf"
+        )
+        _CKPT_FNAME = "model_best_bp2.pth"
         _VARIANT_DIR = {"standard": "11-33-40", "large": "23-51-11"}
 
         def _read_ckpt(path: str) -> dict:
@@ -1294,8 +2155,8 @@ class FoundationStereoModel(BaseStereoModel):
 
         # ── registered variant ID (e.g. "foundation-stereo") ─────────────────
         if model_id in _FS_VARIANT_MAP:
-            config   = FoundationStereoConfig.from_variant(model_id)
-            dirname  = _VARIANT_DIR[config.variant]
+            config = FoundationStereoConfig.from_variant(model_id)
+            dirname = _VARIANT_DIR[config.variant]
             cache_path = os.path.expanduser(
                 f"~/.cache/foundation_stereo/{dirname}/{_CKPT_FNAME}"
             )
@@ -1304,10 +2165,18 @@ class FoundationStereoModel(BaseStereoModel):
                 # Try auto-download via gdown
                 try:
                     import gdown  # type: ignore
+
                     cache_dir = os.path.dirname(cache_path)
                     os.makedirs(cache_dir, exist_ok=True)
-                    logger.info("Downloading FoundationStereo (%s) from Google Drive …", config.variant)
-                    gdown.download_folder(_GDRIVE_URL, output=os.path.expanduser("~/.cache/foundation_stereo"), quiet=False)
+                    logger.info(
+                        "Downloading FoundationStereo (%s) from Google Drive …",
+                        config.variant,
+                    )
+                    gdown.download_folder(
+                        _GDRIVE_URL,
+                        output=os.path.expanduser("~/.cache/foundation_stereo"),
+                        quiet=False,
+                    )
                 except Exception as gdrive_err:
                     raise RuntimeError(
                         f"\nFoundationStereo weights are NOT on HuggingFace Hub.\n"
@@ -1335,10 +2204,12 @@ class FoundationStereoModel(BaseStereoModel):
         # ── local .pth file ───────────────────────────────────────────────────
         if os.path.isfile(model_id):
             variant = kwargs.pop("variant", "standard")
-            config  = FoundationStereoConfig(variant=variant, **kwargs)
-            model   = cls(config)
+            config = FoundationStereoConfig(variant=variant, **kwargs)
+            model = cls(config)
             _apply_state(model, _read_ckpt(model_id))
-            logger.info("Loaded FoundationStereoModel (%s) from '%s'.", config.variant, model_id)
+            logger.info(
+                "Loaded FoundationStereoModel (%s) from '%s'.", config.variant, model_id
+            )
             return model.to(device).eval()
 
         raise ValueError(

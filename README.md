@@ -46,9 +46,9 @@ from stereo_matching import pipeline
 pipe = pipeline("stereo-matching", model="raft-stereo")
 result = pipe("left.png", "right.png", focal_length=721.5, baseline=0.54)
 
-disparity = result.disparity          # np.ndarray, float32, (H, W)
-depth_map = result.depth              # np.ndarray, float32, (H, W) or None
-colored   = result.colored_disparity  # np.ndarray, uint8,   (H, W, 3)
+disparity = result.disparity  # np.ndarray, float32, (H, W)
+depth_map = result.depth  # np.ndarray, float32, (H, W) or None
+colored = result.colored_disparity  # np.ndarray, uint8,   (H, W, 3)
 ```
 
 For full control over preprocessing, forward pass, and postprocessing, use Auto Classes:

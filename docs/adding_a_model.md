@@ -27,23 +27,23 @@ from ...configuration_utils import BaseStereoConfig
 
 # Map from public variant ID → internal variant key
 _MY_MODEL_VARIANT_MAP = {
-    "my-model":       "standard",
+    "my-model": "standard",
     "my-model-large": "large",
 }
 
 _MY_MODEL_HUB_REPOS = {
     "standard": "your-hf-username/my-model-checkpoints",
-    "large":    "your-hf-username/my-model-checkpoints",
+    "large": "your-hf-username/my-model-checkpoints",
 }
 
 _MY_MODEL_CHECKPOINT_FILES = {
     "standard": "my-model-standard.pth",
-    "large":    "my-model-large.pth",
+    "large": "my-model-large.pth",
 }
 
 
 class MyModelConfig(BaseStereoConfig):
-    model_type = "my-model"   # must be unique across all models
+    model_type = "my-model"  # must be unique across all models
 
     def __init__(self, variant="standard", **kwargs):
         super().__init__(**kwargs)
@@ -98,6 +98,7 @@ logger = logging.getLogger(__name__)
 # Prefix internal class names (e.g. _MyModel_ResidualBlock) to avoid
 # collisions with classes from other models in the same process.
 
+
 class _MyModelNet(nn.Module):
     """Vendored architecture — internal only."""
 
@@ -113,6 +114,7 @@ class _MyModelNet(nn.Module):
 
 # ── public wrapper ─────────────────────────────────────────────────────────── #
 
+
 class MyModel(BaseStereoModel):
     config_class = MyModelConfig
 
@@ -122,23 +124,29 @@ class MyModel(BaseStereoModel):
 
     def forward(self, left: torch.Tensor, right: torch.Tensor):
         # Reverse ImageNet standardization and convert to [0,255] for this net
-        mean = torch.tensor(self.config.mean, device=left.device, dtype=left.dtype).view(1,3,1,1)
-        std  = torch.tensor(self.config.std,  device=left.device, dtype=left.dtype).view(1,3,1,1)
-        left_255  = (left  * std + mean) * 255.0
+        mean = torch.tensor(
+            self.config.mean, device=left.device, dtype=left.dtype
+        ).view(1, 3, 1, 1)
+        std = torch.tensor(self.config.std, device=left.device, dtype=left.dtype).view(
+            1, 3, 1, 1
+        )
+        left_255 = (left * std + mean) * 255.0
         right_255 = (right * std + mean) * 255.0
 
         if self.training:
             preds = self.net(left_255, right_255)
-            return [p[:, 0] for p in preds]   # List[Tensor(B,H,W)]
+            return [p[:, 0] for p in preds]  # List[Tensor(B,H,W)]
         else:
             out = self.net(left_255, right_255, test_mode=True)
-            return out[:, 0]                  # Tensor(B,H,W)
+            return out[:, 0]  # Tensor(B,H,W)
 
     def _backbone_module(self):
-        return self.net.fnet   # adjust to match your architecture
+        return self.net.fnet  # adjust to match your architecture
 
     @classmethod
-    def _load_pretrained_weights(cls, model_id, device="cpu", for_training=False, **kwargs):
+    def _load_pretrained_weights(
+        cls, model_id, device="cpu", for_training=False, **kwargs
+    ):
         import os
 
         if model_id in _MY_MODEL_VARIANT_MAP:
@@ -152,6 +160,7 @@ class MyModel(BaseStereoModel):
 
         if checkpoint_path is None:
             from huggingface_hub import hf_hub_download
+
             checkpoint_path = hf_hub_download(
                 repo_id=config.hub_repo_id,
                 filename=config.checkpoint_filename,
@@ -160,14 +169,18 @@ class MyModel(BaseStereoModel):
         model = cls(config)
 
         try:
-            state_dict = torch.load(checkpoint_path, map_location=device, weights_only=True)
+            state_dict = torch.load(
+                checkpoint_path, map_location=device, weights_only=True
+            )
         except Exception:
-            state_dict = torch.load(checkpoint_path, map_location=device, weights_only=False)
+            state_dict = torch.load(
+                checkpoint_path, map_location=device, weights_only=False
+            )
 
         # Strip DataParallel prefix, add wrapper prefix
         new_sd = {}
         for k, v in state_dict.items():
-            k = k[len("module."):] if k.startswith("module.") else k
+            k = k[len("module.") :] if k.startswith("module.") else k
             new_sd[f"net.{k}"] = v
 
         try:
@@ -205,13 +218,14 @@ from ...registry import MODEL_REGISTRY
 
 def _load_model_cls():
     from .modeling_my_model import MyModel
+
     return MyModel
 
 
 MODEL_REGISTRY.register(
     model_type="my-model",
     config_cls=MyModelConfig,
-    model_cls=_load_model_cls,          # lazy — no torch import at registration time
+    model_cls=_load_model_cls,  # lazy — no torch import at registration time
     variant_ids=list(_MY_MODEL_VARIANT_MAP.keys()),
 )
 
@@ -219,6 +233,7 @@ MODEL_REGISTRY.register(
 def __getattr__(name):
     if name == "MyModel":
         from .modeling_my_model import MyModel
+
         return MyModel
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
@@ -238,8 +253,9 @@ Add one import (torch-free):
 from .models import raft_stereo
 from .models import crestereo
 from .models import foundation_stereo
+
 # ...
-from .models import my_model   # ← add this line
+from .models import my_model  # ← add this line
 ```
 
 ---

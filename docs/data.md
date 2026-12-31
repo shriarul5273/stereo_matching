@@ -15,9 +15,9 @@ disparity map per sample:
 
 ```python
 {
-    "left": PIL.Image.Image,          # RGB
-    "right": PIL.Image.Image,         # RGB
-    "disparity": np.ndarray | None,   # (H, W), float32 pixels
+    "left": PIL.Image.Image,  # RGB
+    "right": PIL.Image.Image,  # RGB
+    "disparity": np.ndarray | None,  # (H, W), float32 pixels
 }
 ```
 

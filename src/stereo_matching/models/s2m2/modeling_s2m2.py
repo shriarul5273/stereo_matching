@@ -42,6 +42,7 @@ logger = logging.getLogger(__name__)
 
 # ── Section 1: utils ──────────────────────────────────────────────────────── #
 
+
 def _s2m2_custom_sinc(x):
     return torch.where(
         torch.abs(x) < 1e-6,
@@ -57,19 +58,19 @@ def _s2m2_custom_unfold(x, kernel_size=3, padding=1):
     x_list = []
     for ind_i in range(kernel_size):
         for ind_j in range(kernel_size):
-            x_list.append(x_pad[:, :, ind_i:ind_i + H, ind_j:ind_j + W])
+            x_list.append(x_pad[:, :, ind_i : ind_i + H, ind_j : ind_j + W])
     return torch.cat(x_list, dim=1)
 
 
 def _s2m2_coords_grid(b, h, w, device):
     y, x = torch.meshgrid(torch.arange(h), torch.arange(w))
     stacks = [x, y]
-    grid = torch.stack(stacks, dim=0)       # [2, H, W]
-    grid = grid[None].repeat(b, 1, 1, 1)   # [B, 2, H, W]
+    grid = torch.stack(stacks, dim=0)  # [2, H, W]
+    grid = grid[None].repeat(b, 1, 1, 1)  # [B, 2, H, W]
     return grid.to(device)
 
 
-def _s2m2_bilinear_sampler(img, coords, mode='bilinear'):
+def _s2m2_bilinear_sampler(img, coords, mode="bilinear"):
     """Wrapper for grid_sample, uses pixel coordinates."""
     W = torch.tensor(img.shape[-1], dtype=img.dtype, device=img.device)
     xgrid, ygrid = coords.split([1, 1], dim=-1)
@@ -84,7 +85,7 @@ def _s2m2_get_pe(h: int, w: int, pe_dim: int, dtype, device):
         grid_y, grid_x = torch.meshgrid(
             torch.linspace(0, h - 1, h).to(device).to(dtype),
             torch.linspace(0, w - 1, w).to(device).to(dtype),
-            indexing='ij',
+            indexing="ij",
         )
         rel_x_pos = (grid_x.reshape(-1, 1) - grid_x.reshape(1, -1)).long()
         rel_y_pos = (grid_y.reshape(-1, 1) - grid_y.reshape(1, -1)).long()
@@ -108,6 +109,7 @@ def _s2m2_get_pe(h: int, w: int, pe_dim: int, dtype, device):
 
 
 # ── Section 2: feature_fusion ─────────────────────────────────────────────── #
+
 
 class _S2M2_FeatureFusion(nn.Module):
     def __init__(self, dim: int, kernel_size: int, use_gate=True):
@@ -140,12 +142,13 @@ class _S2M2_FeatureFusion(nn.Module):
 
 # ── Section 3: attentions ─────────────────────────────────────────────────── #
 
+
 class _S2M2_SelfAttn(nn.Module):
     def __init__(self, dim: int, num_heads: int, dim_expansion: int, use_pe: bool):
         super().__init__()
         self.num_heads = num_heads
         self.head_dim = dim_expansion * dim // self.num_heads
-        self.scale = self.head_dim ** -0.5
+        self.scale = self.head_dim**-0.5
         self.use_pe = use_pe
         self.q = nn.Linear(dim, dim_expansion * dim, bias=False)
         self.k = nn.Linear(dim, dim_expansion * dim, bias=False)
@@ -161,14 +164,18 @@ class _S2M2_SelfAttn(nn.Module):
         k = self.k(x).reshape(B, N, self.num_heads, self.head_dim).transpose(1, 2)
         v = self.v(x).reshape(B, N, self.num_heads, self.head_dim).transpose(1, 2)
         if self.use_pe:
-            score = torch.einsum('...ic, ...jc -> ...ij', scale * q, k)
+            score = torch.einsum("...ic, ...jc -> ...ij", scale * q, k)
             attn = score.reshape(B, self.num_heads, N, N).softmax(dim=-1)
-            out = torch.einsum('...ij, ...jc -> ...ic', attn, v)
-            pe_sum = torch.einsum('...nij, ijc -> ...nic', attn, pe)
+            out = torch.einsum("...ij, ...jc -> ...ic", attn, v)
+            pe_sum = torch.einsum("...nij, ijc -> ...nic", attn, pe)
             out = out + self.pe_proj(pe_sum)
         else:
-            out = cp.checkpoint(F.scaled_dot_product_attention, q, k, v, use_reentrant=False)
-        out = self.proj(out.transpose(1, 2).reshape(B, N, self.num_heads * self.head_dim))
+            out = cp.checkpoint(
+                F.scaled_dot_product_attention, q, k, v, use_reentrant=False
+            )
+        out = self.proj(
+            out.transpose(1, 2).reshape(B, N, self.num_heads * self.head_dim)
+        )
         return out
 
 
@@ -177,7 +184,7 @@ class _S2M2_CrossAttn(nn.Module):
         super().__init__()
         self.num_heads = num_heads
         self.head_dim = dim_expansion * dim // self.num_heads
-        self.scale = self.head_dim ** -0.5
+        self.scale = self.head_dim**-0.5
         self.q = nn.Linear(dim, dim_expansion * dim, bias=False)
         self.k = nn.Linear(dim, dim_expansion * dim, bias=False)
         self.v = nn.Linear(dim, dim_expansion * dim, bias=True)
@@ -195,8 +202,12 @@ class _S2M2_CrossAttn(nn.Module):
         vx = self.v(x).reshape(B, N, self.num_heads, self.head_dim).transpose(1, 2)
         y_out = F.scaled_dot_product_attention(qy, kx, vx)
 
-        x_out = self.proj(x_out.transpose(1, 2).reshape(B, N, self.num_heads * self.head_dim))
-        y_out = self.proj(y_out.transpose(1, 2).reshape(B, N, self.num_heads * self.head_dim))
+        x_out = self.proj(
+            x_out.transpose(1, 2).reshape(B, N, self.num_heads * self.head_dim)
+        )
+        y_out = self.proj(
+            y_out.transpose(1, 2).reshape(B, N, self.num_heads * self.head_dim)
+        )
         return x_out, y_out
 
 
@@ -204,8 +215,9 @@ class _S2M2_SelfAttnBlock1D(nn.Module):
     def __init__(self, dim: int, num_heads: int, dim_expansion: int, use_pe: bool):
         super().__init__()
         self.dim = dim
-        self.attn = _S2M2_SelfAttn(dim=dim, num_heads=num_heads,
-                                    dim_expansion=dim_expansion, use_pe=use_pe)
+        self.attn = _S2M2_SelfAttn(
+            dim=dim, num_heads=num_heads, dim_expansion=dim_expansion, use_pe=use_pe
+        )
         self.norm_pre = nn.LayerNorm(dim, elementwise_affine=False)
 
     def forward(self, z: Tensor, pe: Tensor = None) -> Tensor:
@@ -236,8 +248,9 @@ class _S2M2_SelfAttnBlock2D(nn.Module):
     def __init__(self, dim: int, num_heads: int, dim_expansion: int, use_pe: bool):
         super().__init__()
         self.dim = dim
-        self.attn = _S2M2_SelfAttn(dim=dim, num_heads=num_heads,
-                                    dim_expansion=dim_expansion, use_pe=use_pe)
+        self.attn = _S2M2_SelfAttn(
+            dim=dim, num_heads=num_heads, dim_expansion=dim_expansion, use_pe=use_pe
+        )
         self.norm_pre = nn.LayerNorm(dim, elementwise_affine=False)
 
     def forward(self, z: Tensor, pe: Tensor = None) -> Tensor:
@@ -297,14 +310,22 @@ class _S2M2_ConvBlock2D(nn.Module):
 
 
 class _S2M2_GlobalAttnBlock(nn.Module):
-    def __init__(self, dim: int, num_heads: int, dim_expansion: int,
-                 use_cross_attn: bool = False, use_pe: bool = False):
+    def __init__(
+        self,
+        dim: int,
+        num_heads: int,
+        dim_expansion: int,
+        use_cross_attn: bool = False,
+        use_pe: bool = False,
+    ):
         super().__init__()
-        self.self_attn = _S2M2_SelfAttnBlock2D(dim=dim, num_heads=num_heads,
-                                                dim_expansion=dim_expansion, use_pe=use_pe)
+        self.self_attn = _S2M2_SelfAttnBlock2D(
+            dim=dim, num_heads=num_heads, dim_expansion=dim_expansion, use_pe=use_pe
+        )
         if use_cross_attn:
-            self.cross_attn = _S2M2_CrossAttnBlock2D(dim=dim, num_heads=num_heads,
-                                                      dim_expansion=dim_expansion)
+            self.cross_attn = _S2M2_CrossAttnBlock2D(
+                dim=dim, num_heads=num_heads, dim_expansion=dim_expansion
+            )
             self.ffn_c = _S2M2_FFN(dim=dim, dim_expansion=dim_expansion)
         else:
             self.cross_attn = None
@@ -321,12 +342,16 @@ class _S2M2_GlobalAttnBlock(nn.Module):
 
 
 class _S2M2_BasicAttnBlock(nn.Module):
-    def __init__(self, dim: int, num_heads: int, dim_expansion: int, use_pe: bool = False):
+    def __init__(
+        self, dim: int, num_heads: int, dim_expansion: int, use_pe: bool = False
+    ):
         super().__init__()
-        self.cross_attn = _S2M2_CrossAttnBlock1D(dim=dim, num_heads=num_heads,
-                                                  dim_expansion=dim_expansion)
-        self.self_attn = _S2M2_SelfAttnBlock1D(dim=dim, num_heads=num_heads,
-                                                dim_expansion=dim_expansion, use_pe=use_pe)
+        self.cross_attn = _S2M2_CrossAttnBlock1D(
+            dim=dim, num_heads=num_heads, dim_expansion=dim_expansion
+        )
+        self.self_attn = _S2M2_SelfAttnBlock1D(
+            dim=dim, num_heads=num_heads, dim_expansion=dim_expansion, use_pe=use_pe
+        )
         self.ffn_c = _S2M2_FFN(dim=dim, dim_expansion=dim_expansion)
         self.ffn = _S2M2_FFN(dim=dim, dim_expansion=dim_expansion)
 
@@ -341,51 +366,96 @@ class _S2M2_BasicAttnBlock(nn.Module):
 
 # ── Section 4: unet ───────────────────────────────────────────────────────── #
 
+
 class _S2M2_Unet(nn.Module):
-    def __init__(self, dims: list, dim_expansion: int, use_pe: bool,
-                 n_attn: int = 1, use_gate_fusion: bool = True):
+    def __init__(
+        self,
+        dims: list,
+        dim_expansion: int,
+        use_pe: bool,
+        n_attn: int = 1,
+        use_gate_fusion: bool = True,
+    ):
         super().__init__()
         self.dims = dims
         self.use_pe = use_pe
 
-        self.down_conv0 = nn.Sequential(nn.AvgPool2d(2),
-                                        nn.Conv2d(dims[0], dims[1], kernel_size=1))
-        self.down_conv1 = nn.Sequential(nn.AvgPool2d(2),
-                                        nn.Conv2d(dims[1], dims[2], kernel_size=1))
-        self.down_conv2 = nn.Sequential(nn.AvgPool2d(2),
-                                        nn.Conv2d(dims[2], dims[2], kernel_size=1))
+        self.down_conv0 = nn.Sequential(
+            nn.AvgPool2d(2), nn.Conv2d(dims[0], dims[1], kernel_size=1)
+        )
+        self.down_conv1 = nn.Sequential(
+            nn.AvgPool2d(2), nn.Conv2d(dims[1], dims[2], kernel_size=1)
+        )
+        self.down_conv2 = nn.Sequential(
+            nn.AvgPool2d(2), nn.Conv2d(dims[2], dims[2], kernel_size=1)
+        )
 
         self.up_conv0 = nn.Sequential(
-            nn.Upsample(scale_factor=2, mode='bilinear', align_corners=False),
-            nn.Conv2d(dims[1], dims[0], kernel_size=1))
+            nn.Upsample(scale_factor=2, mode="bilinear", align_corners=False),
+            nn.Conv2d(dims[1], dims[0], kernel_size=1),
+        )
         self.up_conv1 = nn.Sequential(
-            nn.Upsample(scale_factor=2, mode='bilinear', align_corners=False),
-            nn.Conv2d(dims[2], dims[1], kernel_size=1))
+            nn.Upsample(scale_factor=2, mode="bilinear", align_corners=False),
+            nn.Conv2d(dims[2], dims[1], kernel_size=1),
+        )
         self.up_conv2 = nn.Sequential(
-            nn.Upsample(scale_factor=2, mode='bilinear', align_corners=False),
-            nn.Conv2d(dims[2], dims[2], kernel_size=1))
+            nn.Upsample(scale_factor=2, mode="bilinear", align_corners=False),
+            nn.Conv2d(dims[2], dims[2], kernel_size=1),
+        )
 
-        self.concat_conv0 = _S2M2_FeatureFusion(dims[0], kernel_size=1, use_gate=use_gate_fusion)
-        self.concat_conv1 = _S2M2_FeatureFusion(dims[1], kernel_size=1, use_gate=use_gate_fusion)
-        self.concat_conv2 = _S2M2_FeatureFusion(dims[2], kernel_size=1, use_gate=use_gate_fusion)
+        self.concat_conv0 = _S2M2_FeatureFusion(
+            dims[0], kernel_size=1, use_gate=use_gate_fusion
+        )
+        self.concat_conv1 = _S2M2_FeatureFusion(
+            dims[1], kernel_size=1, use_gate=use_gate_fusion
+        )
+        self.concat_conv2 = _S2M2_FeatureFusion(
+            dims[2], kernel_size=1, use_gate=use_gate_fusion
+        )
 
-        self.enc0 = _S2M2_ConvBlock2D(dim=dims[0], kernel_size=3, dim_expansion=dim_expansion)
-        self.enc1 = _S2M2_ConvBlock2D(dim=dims[1], kernel_size=3, dim_expansion=dim_expansion)
-        self.enc2 = _S2M2_ConvBlock2D(dim=dims[2], kernel_size=3, dim_expansion=dim_expansion)
-        self.enc3s = nn.ModuleList([
-            _S2M2_GlobalAttnBlock(dim=dims[2], num_heads=8, dim_expansion=dim_expansion,
-                                  use_cross_attn=False, use_pe=use_pe)
-            for _ in range(n_attn)
-        ])
+        self.enc0 = _S2M2_ConvBlock2D(
+            dim=dims[0], kernel_size=3, dim_expansion=dim_expansion
+        )
+        self.enc1 = _S2M2_ConvBlock2D(
+            dim=dims[1], kernel_size=3, dim_expansion=dim_expansion
+        )
+        self.enc2 = _S2M2_ConvBlock2D(
+            dim=dims[2], kernel_size=3, dim_expansion=dim_expansion
+        )
+        self.enc3s = nn.ModuleList(
+            [
+                _S2M2_GlobalAttnBlock(
+                    dim=dims[2],
+                    num_heads=8,
+                    dim_expansion=dim_expansion,
+                    use_cross_attn=False,
+                    use_pe=use_pe,
+                )
+                for _ in range(n_attn)
+            ]
+        )
 
-        self.dec0 = _S2M2_ConvBlock2D(dim=dims[0], kernel_size=3, dim_expansion=dim_expansion)
-        self.dec1 = _S2M2_ConvBlock2D(dim=dims[1], kernel_size=3, dim_expansion=dim_expansion)
-        self.dec2 = _S2M2_ConvBlock2D(dim=dims[2], kernel_size=3, dim_expansion=dim_expansion)
-        self.dec3s = nn.ModuleList([
-            _S2M2_GlobalAttnBlock(dim=dims[2], num_heads=8, dim_expansion=dim_expansion,
-                                  use_cross_attn=False, use_pe=False)
-            for _ in range(n_attn)
-        ])
+        self.dec0 = _S2M2_ConvBlock2D(
+            dim=dims[0], kernel_size=3, dim_expansion=dim_expansion
+        )
+        self.dec1 = _S2M2_ConvBlock2D(
+            dim=dims[1], kernel_size=3, dim_expansion=dim_expansion
+        )
+        self.dec2 = _S2M2_ConvBlock2D(
+            dim=dims[2], kernel_size=3, dim_expansion=dim_expansion
+        )
+        self.dec3s = nn.ModuleList(
+            [
+                _S2M2_GlobalAttnBlock(
+                    dim=dims[2],
+                    num_heads=8,
+                    dim_expansion=dim_expansion,
+                    use_cross_attn=False,
+                    use_pe=False,
+                )
+                for _ in range(n_attn)
+            ]
+        )
 
     def forward(self, z: Tensor):
         if self.use_pe:
@@ -423,6 +493,7 @@ class _S2M2_Unet(nn.Module):
 
 
 # ── Section 5: submodules ─────────────────────────────────────────────────── #
+
 
 class _S2M2_CostVolume:
     """Cost volume for iterative refinement (plain class, not nn.Module)."""
@@ -556,8 +627,7 @@ class _S2M2_DispInit(nn.Module):
         bs, h, w, _ = attn.shape
         dtype = attn.dtype
         marginal = torch.cat(
-            [torch.ones([w], device=attn.device),
-             torch.tensor([w], device=attn.device)]
+            [torch.ones([w], device=attn.device), torch.tensor([w], device=attn.device)]
         ) / (2 * w)
         log_mu = marginal.log().reshape(1, 1, w + 1)
         log_nu = marginal.log().reshape(1, 1, w + 1)
@@ -572,12 +642,16 @@ class _S2M2_DispInit(nn.Module):
         w = feature.shape[-1]
         x_grid = torch.linspace(0, w - 1, w, device=device, dtype=feature.dtype)
         if self.use_positivity:
-            mask = torch.triu(torch.ones((w, w), dtype=torch.bool, device=device), diagonal=1)
+            mask = torch.triu(
+                torch.ones((w, w), dtype=torch.bool, device=device), diagonal=1
+            )
         else:
             mask = torch.zeros((w, w), dtype=torch.bool, device=device)
 
-        feature0, feature1 = self.layer_norm(feature.permute(0, 2, 3, 1)).chunk(2, dim=0)
-        cv = torch.einsum('...hic,...hjc -> ...hij', feature0, feature1)
+        feature0, feature1 = self.layer_norm(feature.permute(0, 2, 3, 1)).chunk(
+            2, dim=0
+        )
+        cv = torch.einsum("...hic,...hjc -> ...hij", feature0, feature1)
 
         cv_mask = cv.masked_fill(mask, -1e4)
         prob = self._optimal_transport(cv_mask)
@@ -594,7 +668,9 @@ class _S2M2_DispInit(nn.Module):
             correspondence_left += weight * (prob_max_ind + idx - prob_l)
         eps = 1e-4
         correspondence_left = (correspondence_left + eps) / (conf + eps)
-        disparity = (x_grid.reshape(1, 1, w) - correspondence_left.squeeze(3)).unsqueeze(1)
+        disparity = (
+            x_grid.reshape(1, 1, w) - correspondence_left.squeeze(3)
+        ).unsqueeze(1)
         conf = conf.unsqueeze(1).squeeze(-1)
         occ = masked_prob.sum(dim=3).unsqueeze(1)
 
@@ -603,55 +679,102 @@ class _S2M2_DispInit(nn.Module):
 
 # ── Section 6: stacked_MRT ────────────────────────────────────────────────── #
 
+
 class _S2M2_MRT(nn.Module):
     """Multi Resolution Transformer."""
 
-    def __init__(self, dims: list, num_heads: int, dim_expansion: int, use_gate_fusion: bool):
+    def __init__(
+        self, dims: list, num_heads: int, dim_expansion: int, use_gate_fusion: bool
+    ):
         super().__init__()
         self.dims = dims
 
-        self.down_conv0 = nn.Sequential(nn.AvgPool2d(2),
-                                        nn.Conv2d(dims[0], dims[1], kernel_size=1))
-        self.down_conv1 = nn.Sequential(nn.AvgPool2d(2),
-                                        nn.Conv2d(dims[1], dims[2], kernel_size=1))
-        self.down_conv2 = nn.Sequential(nn.AvgPool2d(2),
-                                        nn.Conv2d(dims[2], dims[2], kernel_size=1))
+        self.down_conv0 = nn.Sequential(
+            nn.AvgPool2d(2), nn.Conv2d(dims[0], dims[1], kernel_size=1)
+        )
+        self.down_conv1 = nn.Sequential(
+            nn.AvgPool2d(2), nn.Conv2d(dims[1], dims[2], kernel_size=1)
+        )
+        self.down_conv2 = nn.Sequential(
+            nn.AvgPool2d(2), nn.Conv2d(dims[2], dims[2], kernel_size=1)
+        )
 
         self.up_conv0 = nn.Sequential(
-            nn.Upsample(scale_factor=2, mode='bilinear', align_corners=False),
-            nn.Conv2d(dims[1], dims[0], kernel_size=1))
+            nn.Upsample(scale_factor=2, mode="bilinear", align_corners=False),
+            nn.Conv2d(dims[1], dims[0], kernel_size=1),
+        )
         self.up_conv1 = nn.Sequential(
-            nn.Upsample(scale_factor=2, mode='bilinear', align_corners=False),
-            nn.Conv2d(dims[2], dims[1], kernel_size=1))
+            nn.Upsample(scale_factor=2, mode="bilinear", align_corners=False),
+            nn.Conv2d(dims[2], dims[1], kernel_size=1),
+        )
         self.up_conv2 = nn.Sequential(
-            nn.Upsample(scale_factor=2, mode='bilinear', align_corners=False),
-            nn.Conv2d(dims[2], dims[2], kernel_size=1))
+            nn.Upsample(scale_factor=2, mode="bilinear", align_corners=False),
+            nn.Conv2d(dims[2], dims[2], kernel_size=1),
+        )
 
-        self.down_concat1 = _S2M2_FeatureFusion(dims[1], kernel_size=1, use_gate=use_gate_fusion)
-        self.down_concat2 = _S2M2_FeatureFusion(dims[2], kernel_size=1, use_gate=use_gate_fusion)
-        self.down_concat3 = _S2M2_FeatureFusion(dims[2], kernel_size=1, use_gate=use_gate_fusion)
+        self.down_concat1 = _S2M2_FeatureFusion(
+            dims[1], kernel_size=1, use_gate=use_gate_fusion
+        )
+        self.down_concat2 = _S2M2_FeatureFusion(
+            dims[2], kernel_size=1, use_gate=use_gate_fusion
+        )
+        self.down_concat3 = _S2M2_FeatureFusion(
+            dims[2], kernel_size=1, use_gate=use_gate_fusion
+        )
 
-        self.up_concat0 = _S2M2_FeatureFusion(dims[0], kernel_size=1, use_gate=use_gate_fusion)
-        self.up_concat1 = _S2M2_FeatureFusion(dims[1], kernel_size=1, use_gate=use_gate_fusion)
-        self.up_concat2 = _S2M2_FeatureFusion(dims[2], kernel_size=1, use_gate=use_gate_fusion)
+        self.up_concat0 = _S2M2_FeatureFusion(
+            dims[0], kernel_size=1, use_gate=use_gate_fusion
+        )
+        self.up_concat1 = _S2M2_FeatureFusion(
+            dims[1], kernel_size=1, use_gate=use_gate_fusion
+        )
+        self.up_concat2 = _S2M2_FeatureFusion(
+            dims[2], kernel_size=1, use_gate=use_gate_fusion
+        )
 
-        self.enc_attn0 = _S2M2_BasicAttnBlock(dims[0], 1 * num_heads, dim_expansion, use_pe=False)
-        self.enc_attn1 = _S2M2_BasicAttnBlock(dims[1], 2 * num_heads, dim_expansion, use_pe=False)
-        self.enc_attn2 = _S2M2_BasicAttnBlock(dims[2], 4 * num_heads, dim_expansion, use_pe=False)
-        self.enc_attn3s = nn.ModuleList([
-            _S2M2_GlobalAttnBlock(dims[2], 8 * num_heads, dim_expansion,
-                                  use_cross_attn=True, use_pe=False)
-            for _ in range(2)
-        ])
+        self.enc_attn0 = _S2M2_BasicAttnBlock(
+            dims[0], 1 * num_heads, dim_expansion, use_pe=False
+        )
+        self.enc_attn1 = _S2M2_BasicAttnBlock(
+            dims[1], 2 * num_heads, dim_expansion, use_pe=False
+        )
+        self.enc_attn2 = _S2M2_BasicAttnBlock(
+            dims[2], 4 * num_heads, dim_expansion, use_pe=False
+        )
+        self.enc_attn3s = nn.ModuleList(
+            [
+                _S2M2_GlobalAttnBlock(
+                    dims[2],
+                    8 * num_heads,
+                    dim_expansion,
+                    use_cross_attn=True,
+                    use_pe=False,
+                )
+                for _ in range(2)
+            ]
+        )
 
-        self.dec_attn0 = _S2M2_BasicAttnBlock(dims[0], 1 * num_heads, dim_expansion, use_pe=False)
-        self.dec_attn1 = _S2M2_BasicAttnBlock(dims[1], 2 * num_heads, dim_expansion, use_pe=False)
-        self.dec_attn2 = _S2M2_BasicAttnBlock(dims[2], 4 * num_heads, dim_expansion, use_pe=False)
-        self.dec_attn3s = nn.ModuleList([
-            _S2M2_GlobalAttnBlock(dims[2], 8 * num_heads, dim_expansion,
-                                  use_cross_attn=True, use_pe=False)
-            for _ in range(2)
-        ])
+        self.dec_attn0 = _S2M2_BasicAttnBlock(
+            dims[0], 1 * num_heads, dim_expansion, use_pe=False
+        )
+        self.dec_attn1 = _S2M2_BasicAttnBlock(
+            dims[1], 2 * num_heads, dim_expansion, use_pe=False
+        )
+        self.dec_attn2 = _S2M2_BasicAttnBlock(
+            dims[2], 4 * num_heads, dim_expansion, use_pe=False
+        )
+        self.dec_attn3s = nn.ModuleList(
+            [
+                _S2M2_GlobalAttnBlock(
+                    dims[2],
+                    8 * num_heads,
+                    dim_expansion,
+                    use_cross_attn=True,
+                    use_pe=False,
+                )
+                for _ in range(2)
+            ]
+        )
 
     def forward(self, z0: Tensor, z1: Tensor, z2: Tensor, z3: Tensor):
         z0 = self.enc_attn0(z0)
@@ -682,14 +805,26 @@ class _S2M2_MRT(nn.Module):
 
 
 class _S2M2_StackedMRT(nn.Module):
-    def __init__(self, num_transformer: int, dims: list, num_heads: int,
-                 dim_expansion: int, use_gate_fusion: bool):
+    def __init__(
+        self,
+        num_transformer: int,
+        dims: list,
+        num_heads: int,
+        dim_expansion: int,
+        use_gate_fusion: bool,
+    ):
         super().__init__()
-        self.uformer_list = nn.ModuleList([
-            _S2M2_MRT(dims=dims, num_heads=num_heads, dim_expansion=dim_expansion,
-                      use_gate_fusion=use_gate_fusion)
-            for _ in range(num_transformer)
-        ])
+        self.uformer_list = nn.ModuleList(
+            [
+                _S2M2_MRT(
+                    dims=dims,
+                    num_heads=num_heads,
+                    dim_expansion=dim_expansion,
+                    use_gate_fusion=use_gate_fusion,
+                )
+                for _ in range(num_transformer)
+            ]
+        )
 
     def forward(self, z0: Tensor, z1: Tensor, z2: Tensor, z3: Tensor) -> Tensor:
         for uformer in self.uformer_list:
@@ -699,21 +834,48 @@ class _S2M2_StackedMRT(nn.Module):
 
 # ── Section 7: refinenet ──────────────────────────────────────────────────── #
 
+
 class _S2M2_ConvGRU(nn.Module):
-    def __init__(self, hidden_dim: int = 128, input_dim: int = 128, kernel_size: int = 3):
+    def __init__(
+        self, hidden_dim: int = 128, input_dim: int = 128, kernel_size: int = 3
+    ):
         super().__init__()
-        self.convz1 = nn.Conv2d(hidden_dim + input_dim, hidden_dim,
-                                [kernel_size, 1], padding=[kernel_size // 2, 0])
-        self.convr1 = nn.Conv2d(hidden_dim + input_dim, hidden_dim,
-                                [kernel_size, 1], padding=[kernel_size // 2, 0])
-        self.convq1 = nn.Conv2d(hidden_dim + input_dim, hidden_dim,
-                                [kernel_size, 1], padding=[kernel_size // 2, 0])
-        self.convz2 = nn.Conv2d(hidden_dim + input_dim, hidden_dim,
-                                [1, kernel_size], padding=[0, kernel_size // 2])
-        self.convr2 = nn.Conv2d(hidden_dim + input_dim, hidden_dim,
-                                [1, kernel_size], padding=[0, kernel_size // 2])
-        self.convq2 = nn.Conv2d(hidden_dim + input_dim, hidden_dim,
-                                [1, kernel_size], padding=[0, kernel_size // 2])
+        self.convz1 = nn.Conv2d(
+            hidden_dim + input_dim,
+            hidden_dim,
+            [kernel_size, 1],
+            padding=[kernel_size // 2, 0],
+        )
+        self.convr1 = nn.Conv2d(
+            hidden_dim + input_dim,
+            hidden_dim,
+            [kernel_size, 1],
+            padding=[kernel_size // 2, 0],
+        )
+        self.convq1 = nn.Conv2d(
+            hidden_dim + input_dim,
+            hidden_dim,
+            [kernel_size, 1],
+            padding=[kernel_size // 2, 0],
+        )
+        self.convz2 = nn.Conv2d(
+            hidden_dim + input_dim,
+            hidden_dim,
+            [1, kernel_size],
+            padding=[0, kernel_size // 2],
+        )
+        self.convr2 = nn.Conv2d(
+            hidden_dim + input_dim,
+            hidden_dim,
+            [1, kernel_size],
+            padding=[0, kernel_size // 2],
+        )
+        self.convq2 = nn.Conv2d(
+            hidden_dim + input_dim,
+            hidden_dim,
+            [1, kernel_size],
+            padding=[0, kernel_size // 2],
+        )
 
     def forward(self, h: Tensor, x: Tensor) -> Tensor:
         hx = torch.cat([h, x], dim=1)
@@ -741,9 +903,14 @@ class _S2M2_GlobalRefiner(nn.Module):
         )
         self.refine_unet = _S2M2_Unet(
             dims=[feature_channels, feature_channels, feature_channels],
-            dim_expansion=1, use_pe=False, use_gate_fusion=True, n_attn=1,
+            dim_expansion=1,
+            use_pe=False,
+            use_gate_fusion=True,
+            n_attn=1,
         )
-        self.out_feat = nn.Sequential(nn.Conv2d(feature_channels, 1, kernel_size=3, padding=1))
+        self.out_feat = nn.Sequential(
+            nn.Conv2d(feature_channels, 1, kernel_size=3, padding=1)
+        )
 
     def forward(self, ctx: Tensor, disp: Tensor, conf: Tensor) -> Tensor:
         disp_nor = disp / 1e2
@@ -758,8 +925,13 @@ class _S2M2_GlobalRefiner(nn.Module):
 
 
 class _S2M2_LocalRefiner(nn.Module):
-    def __init__(self, feature_channels: int, dim_expansion: int,
-                 radius: int, use_gate_fusion: bool):
+    def __init__(
+        self,
+        feature_channels: int,
+        dim_expansion: int,
+        radius: int,
+        use_gate_fusion: bool,
+    ):
         super().__init__()
         self.disp_feat = nn.Sequential(
             nn.Conv2d(1, 96, kernel_size=3, padding=1),
@@ -788,8 +960,10 @@ class _S2M2_LocalRefiner(nn.Module):
         )
         self.refine_unet = _S2M2_Unet(
             dims=[feature_channels, feature_channels, 2 * feature_channels],
-            dim_expansion=dim_expansion, use_pe=False,
-            use_gate_fusion=use_gate_fusion, n_attn=1,
+            dim_expansion=dim_expansion,
+            use_pe=False,
+            use_gate_fusion=use_gate_fusion,
+            n_attn=1,
         )
         self.disp_update = nn.Sequential(
             nn.Conv2d(feature_channels, feature_channels, kernel_size=3, padding=1),
@@ -803,8 +977,15 @@ class _S2M2_LocalRefiner(nn.Module):
         )
         self.gru = _S2M2_ConvGRU(feature_channels, feature_channels, 3)
 
-    def forward(self, hidden: Tensor, ctx: Tensor, disp: Tensor,
-                conf: Tensor, occ: Tensor, cv_fn: Callable):
+    def forward(
+        self,
+        hidden: Tensor,
+        ctx: Tensor,
+        disp: Tensor,
+        conf: Tensor,
+        occ: Tensor,
+        cv_fn: Callable,
+    ):
         conf_logit = conf.logit(eps=1e-2)
         occ_logit = occ.logit(eps=1e-2)
 
@@ -816,7 +997,9 @@ class _S2M2_LocalRefiner(nn.Module):
             torch.cat([conf_logit, occ_logit], dim=1).to(disp.dtype)
         )
         disp_corr_ctx_feat = self.disp_corr_ctx_cat(
-            torch.cat([disp_feat, corr_feat1, corr_feat2, ctx, conf_feat], dim=1).to(disp.dtype)
+            torch.cat([disp_feat, corr_feat1, corr_feat2, ctx, conf_feat], dim=1).to(
+                disp.dtype
+            )
         )
         refine_feat = self.refine_unet(disp_corr_ctx_feat)[0]
         hidden_new = self.gru(hidden, refine_feat)
@@ -832,10 +1015,17 @@ class _S2M2_LocalRefiner(nn.Module):
 
 # ── Section 8: _S2M2 (vendored core, renamed from S2M2) ──────────────────── #
 
+
 class _S2M2(nn.Module):
-    def __init__(self, feature_channels: int, dim_expansion: int, num_transformer: int,
-                 use_positivity: bool = False, output_upsample: bool = False,
-                 refine_iter: int = 3):
+    def __init__(
+        self,
+        feature_channels: int,
+        dim_expansion: int,
+        num_transformer: int,
+        use_positivity: bool = False,
+        output_upsample: bool = False,
+        refine_iter: int = 3,
+    ):
         super().__init__()
         self.feature_channels = feature_channels
         self.num_transformer = num_transformer
@@ -847,16 +1037,22 @@ class _S2M2(nn.Module):
 
         self.feat_pyramid = _S2M2_Unet(
             dims=[feature_channels, feature_channels, 2 * feature_channels],
-            dim_expansion=dim_expansion, use_gate_fusion=True,
-            use_pe=True, n_attn=num_transformer * 2,
+            dim_expansion=dim_expansion,
+            use_gate_fusion=True,
+            use_pe=True,
+            n_attn=num_transformer * 2,
         )
         self.transformer = _S2M2_StackedMRT(
             num_transformer=num_transformer,
             dims=[feature_channels, feature_channels, 2 * feature_channels],
-            num_heads=1, dim_expansion=dim_expansion, use_gate_fusion=True,
+            num_heads=1,
+            dim_expansion=dim_expansion,
+            use_gate_fusion=True,
         )
         self.disp_init = _S2M2_DispInit(
-            dim=feature_channels, ot_iter=3, use_positivity=use_positivity,
+            dim=feature_channels,
+            ot_iter=3,
+            use_positivity=use_positivity,
         )
         self.upsample_mask_1x = _S2M2_UpsampleMask1x(feature_channels)
         self.upsample_mask_4x_refine = _S2M2_UpsampleMask4x(feature_channels)
@@ -864,11 +1060,15 @@ class _S2M2(nn.Module):
         self.global_refiner = _S2M2_GlobalRefiner(feature_channels=feature_channels)
 
         self.feat_fusion_layer = _S2M2_FeatureFusion(
-            dim=feature_channels, kernel_size=3, use_gate=True,
+            dim=feature_channels,
+            kernel_size=3,
+            use_gate=True,
         )
         self.refiner = _S2M2_LocalRefiner(
-            feature_channels=feature_channels, dim_expansion=dim_expansion,
-            radius=4, use_gate_fusion=True,
+            feature_channels=feature_channels,
+            dim_expansion=dim_expansion,
+            radius=4,
+            use_gate_fusion=True,
         )
         self.ctx_feat = nn.Sequential(
             nn.Conv2d(feature_channels, feature_channels, kernel_size=1),
@@ -885,7 +1085,9 @@ class _S2M2(nn.Module):
     def upsample4x(self, x: Tensor, up_weights: Tensor) -> Tensor:
         b, c, h, w = x.shape
         x_unfold = _s2m2_custom_unfold(x.reshape(b, c, h, w), 3, 1)
-        x_unfold = F.interpolate(x_unfold, (h * 4, w * 4), mode='nearest').reshape(b, 9, h * 4, w * 4)
+        x_unfold = F.interpolate(x_unfold, (h * 4, w * 4), mode="nearest").reshape(
+            b, 9, h * 4, w * 4
+        )
         up_weights = up_weights.softmax(dim=1)
         return (x_unfold * up_weights).sum(1, keepdim=True)
 
@@ -893,9 +1095,15 @@ class _S2M2(nn.Module):
         disp_unfold = _s2m2_custom_unfold(disp, 3, 1)
         if self.output_upsample:
             upsample_factor = 2
-            disp_unfold = F.interpolate(disp_unfold, scale_factor=upsample_factor, mode='nearest')
-            filter_weights = F.interpolate(filter_weights, scale_factor=upsample_factor,
-                                           mode='bilinear', align_corners=False)
+            disp_unfold = F.interpolate(
+                disp_unfold, scale_factor=upsample_factor, mode="nearest"
+            )
+            filter_weights = F.interpolate(
+                filter_weights,
+                scale_factor=upsample_factor,
+                mode="bilinear",
+                align_corners=False,
+            )
             filter_weights = filter_weights.softmax(dim=1).to(disp.dtype)
         else:
             filter_weights = filter_weights.softmax(dim=1)
@@ -904,18 +1112,26 @@ class _S2M2(nn.Module):
     def forward(self, img0: Tensor, img1: Tensor):
         img0_nor, img1_nor = self.normalize_img(img0, img1)
 
-        feature_4x, feature_2x = self.cnn_backbone(torch.cat([img0_nor, img1_nor], dim=0))
+        feature_4x, feature_2x = self.cnn_backbone(
+            torch.cat([img0_nor, img1_nor], dim=0)
+        )
         feature0_2x, _ = feature_2x.chunk(2, dim=0)
 
-        feature_py_4x, feature_py_8x, feature_py_16x, feature_py_32x = self.feat_pyramid(feature_4x)
-        feature_tr_4x = self.transformer(feature_py_4x, feature_py_8x, feature_py_16x, feature_py_32x)
+        feature_py_4x, feature_py_8x, feature_py_16x, feature_py_32x = (
+            self.feat_pyramid(feature_4x)
+        )
+        feature_tr_4x = self.transformer(
+            feature_py_4x, feature_py_8x, feature_py_16x, feature_py_32x
+        )
 
         disp, conf, occ, cv = self.disp_init(feature_tr_4x)
 
         feature0_tr_4x, _ = feature_tr_4x.chunk(2, dim=0)
         feature0_py_4x, _ = feature_py_4x.chunk(2, dim=0)
 
-        disp = self.global_refiner(feature0_tr_4x.contiguous(), disp.detach(), conf.detach())
+        disp = self.global_refiner(
+            feature0_tr_4x.contiguous(), disp.detach(), conf.detach()
+        )
         if self.use_positivity:
             disp = disp.clamp(min=0)
 
@@ -924,9 +1140,12 @@ class _S2M2(nn.Module):
         hidden = torch.tanh(ctx0)
 
         b, c, h, w = feature0_fusion_4x.shape
-        coords_4x = torch.arange(w, device=feature0_fusion_4x.device,
-                                 dtype=torch.float32).to(feature0_fusion_4x.dtype)
-        cv_fn = _S2M2_CostVolume(cv, coords_4x.reshape(1, 1, w, 1).repeat(b, h, 1, 1), radius=4)
+        coords_4x = torch.arange(
+            w, device=feature0_fusion_4x.device, dtype=torch.float32
+        ).to(feature0_fusion_4x.dtype)
+        cv_fn = _S2M2_CostVolume(
+            cv, coords_4x.reshape(1, 1, w, 1).repeat(b, h, 1, 1), radius=4
+        )
 
         for _ in range(self.refine_iter):
             hidden, disp, conf, occ = self.refiner(hidden, ctx0, disp, conf, occ, cv_fn)
@@ -952,6 +1171,7 @@ class _S2M2(nn.Module):
 
 # ── Section 9: public wrapper ─────────────────────────────────────────────── #
 
+
 class S2M2Model(BaseStereoModel):
     config_class = S2M2Config
 
@@ -968,8 +1188,12 @@ class S2M2Model(BaseStereoModel):
 
     def forward(self, left: torch.Tensor, right: torch.Tensor):
         # Denormalize from ImageNet [0,1] → [0,255]
-        mean = torch.tensor(self.config.mean, device=left.device, dtype=left.dtype).view(1, 3, 1, 1)
-        std = torch.tensor(self.config.std, device=left.device, dtype=left.dtype).view(1, 3, 1, 1)
+        mean = torch.tensor(
+            self.config.mean, device=left.device, dtype=left.dtype
+        ).view(1, 3, 1, 1)
+        std = torch.tensor(self.config.std, device=left.device, dtype=left.dtype).view(
+            1, 3, 1, 1
+        )
         left_255 = (left * std + mean) * 255.0
         right_255 = (right * std + mean) * 255.0
 
@@ -995,8 +1219,9 @@ class S2M2Model(BaseStereoModel):
         return self.net.cnn_backbone
 
     @classmethod
-    def _load_pretrained_weights(cls, model_id: str, device: str = "cpu",
-                                 for_training: bool = False, **kwargs):
+    def _load_pretrained_weights(
+        cls, model_id: str, device: str = "cpu", for_training: bool = False, **kwargs
+    ):
         if os.path.isfile(model_id):
             ckpt_path = model_id
             variant = kwargs.get("variant")
@@ -1005,13 +1230,24 @@ class S2M2Model(BaseStereoModel):
                     "When loading S2M2 from a local path, pass variant= "
                     "(e.g. variant='S', 'M', 'L', or 'XL')."
                 )
-            cfg = S2M2Config(variant=variant, **{
-                k: v for k, v in kwargs.items()
-                if k in ("feature_channels", "num_transformer", "refine_iter",
-                         "use_positivity", "dim_expansion")
-            })
+            cfg = S2M2Config(
+                variant=variant,
+                **{
+                    k: v
+                    for k, v in kwargs.items()
+                    if k
+                    in (
+                        "feature_channels",
+                        "num_transformer",
+                        "refine_iter",
+                        "use_positivity",
+                        "dim_expansion",
+                    )
+                },
+            )
         else:
             from huggingface_hub import hf_hub_download
+
             cfg = S2M2Config.from_variant(model_id)
             try:
                 ckpt_path = hf_hub_download(
@@ -1069,7 +1305,9 @@ class S2M2Model(BaseStereoModel):
                 if v.shape != model_state[k].shape:
                     logger.warning(
                         "Skip loading parameter: %s, required shape: %s, loaded shape: %s",
-                        k, model_state[k].shape, v.shape,
+                        k,
+                        model_state[k].shape,
+                        v.shape,
                     )
                 else:
                     filtered[k] = v

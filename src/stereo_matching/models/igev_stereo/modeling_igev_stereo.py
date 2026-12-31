@@ -38,7 +38,12 @@ class _IGEVInputPadder:
         self.ht, self.wd = dims[-2:]
         pad_ht = (((self.ht // divis_by) + 1) * divis_by - self.ht) % divis_by
         pad_wd = (((self.wd // divis_by) + 1) * divis_by - self.wd) % divis_by
-        self._pad = [pad_wd // 2, pad_wd - pad_wd // 2, pad_ht // 2, pad_ht - pad_ht // 2]
+        self._pad = [
+            pad_wd // 2,
+            pad_wd - pad_wd // 2,
+            pad_ht // 2,
+            pad_ht - pad_ht // 2,
+        ]
 
     def pad(self, *inputs: torch.Tensor) -> List[torch.Tensor]:
         return [F.pad(x, self._pad, mode="replicate") for x in inputs]
@@ -321,7 +326,11 @@ def _igev_groupwise_correlation(
 ) -> torch.Tensor:
     batch, channels, height, width = fea1.shape
     channels_per_group = channels // num_groups
-    cost = (fea1 * fea2).view(batch, num_groups, channels_per_group, height, width).mean(dim=2)
+    cost = (
+        (fea1 * fea2)
+        .view(batch, num_groups, channels_per_group, height, width)
+        .mean(dim=2)
+    )
     return cost
 
 
@@ -341,12 +350,16 @@ def _igev_build_gwc_volume(
                 num_groups,
             )
         else:
-            volume[:, :, idx, :, :] = _igev_groupwise_correlation(refimg_fea, targetimg_fea, num_groups)
+            volume[:, :, idx, :, :] = _igev_groupwise_correlation(
+                refimg_fea, targetimg_fea, num_groups
+            )
     return volume.contiguous()
 
 
 def _igev_disparity_regression(x: torch.Tensor, maxdisp: int) -> torch.Tensor:
-    disp_values = torch.arange(0, maxdisp, dtype=x.dtype, device=x.device).view(1, maxdisp, 1, 1)
+    disp_values = torch.arange(0, maxdisp, dtype=x.dtype, device=x.device).view(
+        1, maxdisp, 1, 1
+    )
     return torch.sum(x * disp_values, dim=1, keepdim=True)
 
 
@@ -354,7 +367,9 @@ class _IGEVFeatureAtt(nn.Module):
     def __init__(self, cv_chan: int, feat_chan: int):
         super().__init__()
         self.feat_att = nn.Sequential(
-            _IGEVBasicConv(feat_chan, feat_chan // 2, kernel_size=1, stride=1, padding=0),
+            _IGEVBasicConv(
+                feat_chan, feat_chan // 2, kernel_size=1, stride=1, padding=0
+            ),
             nn.Conv2d(feat_chan // 2, cv_chan, 1),
         )
 
@@ -363,7 +378,9 @@ class _IGEVFeatureAtt(nn.Module):
         return torch.sigmoid(feat_att) * cv
 
 
-def _igev_context_upsample(disp_low: torch.Tensor, up_weights: torch.Tensor) -> torch.Tensor:
+def _igev_context_upsample(
+    disp_low: torch.Tensor, up_weights: torch.Tensor
+) -> torch.Tensor:
     batch, channels, height, width = disp_low.shape
     disp_unfold = F.unfold(disp_low.reshape(batch, channels, height, width), 3, 1, 1)
     disp_unfold = disp_unfold.reshape(batch, -1, height, width)
@@ -373,9 +390,13 @@ def _igev_context_upsample(disp_low: torch.Tensor, up_weights: torch.Tensor) -> 
 
 
 class _IGEVResidualBlock(nn.Module):
-    def __init__(self, in_planes: int, planes: int, norm_fn: str = "group", stride: int = 1):
+    def __init__(
+        self, in_planes: int, planes: int, norm_fn: str = "group", stride: int = 1
+    ):
         super().__init__()
-        self.conv1 = nn.Conv2d(in_planes, planes, kernel_size=3, padding=1, stride=stride)
+        self.conv1 = nn.Conv2d(
+            in_planes, planes, kernel_size=3, padding=1, stride=stride
+        )
         self.conv2 = nn.Conv2d(planes, planes, kernel_size=3, padding=1)
         self.relu = nn.ReLU(inplace=True)
 
@@ -400,7 +421,9 @@ class _IGEVResidualBlock(nn.Module):
         if stride == 1 and in_planes == planes:
             self.downsample = None
         else:
-            self.downsample = nn.Sequential(nn.Conv2d(in_planes, planes, kernel_size=1, stride=stride), self.norm3)
+            self.downsample = nn.Sequential(
+                nn.Conv2d(in_planes, planes, kernel_size=1, stride=stride), self.norm3
+            )
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         y = self.relu(self.norm1(self.conv1(x)))
@@ -431,7 +454,9 @@ class _IGEVMultiBasicEncoder(nn.Module):
         else:
             self.norm1 = nn.Sequential()
 
-        self.conv1 = nn.Conv2d(3, 64, kernel_size=7, stride=1 + (downsample > 2), padding=3)
+        self.conv1 = nn.Conv2d(
+            3, 64, kernel_size=7, stride=1 + (downsample > 2), padding=3
+        )
         self.relu1 = nn.ReLU(inplace=True)
 
         self.in_planes = 64
@@ -459,12 +484,16 @@ class _IGEVMultiBasicEncoder(nn.Module):
                 for dim in output_dim
             ]
         )
-        self.outputs16 = nn.ModuleList([nn.Conv2d(128, dim[0], 3, padding=1) for dim in output_dim])
+        self.outputs16 = nn.ModuleList(
+            [nn.Conv2d(128, dim[0], 3, padding=1) for dim in output_dim]
+        )
         self.dropout = nn.Dropout2d(p=dropout) if dropout > 0 else None
 
         for module in self.modules():
             if isinstance(module, nn.Conv2d):
-                nn.init.kaiming_normal_(module.weight, mode="fan_out", nonlinearity="relu")
+                nn.init.kaiming_normal_(
+                    module.weight, mode="fan_out", nonlinearity="relu"
+                )
             elif isinstance(module, (nn.BatchNorm2d, nn.InstanceNorm2d, nn.GroupNorm)):
                 if module.weight is not None:
                     nn.init.constant_(module.weight, 1)
@@ -498,13 +527,19 @@ class _IGEVMultiBasicEncoder(nn.Module):
 
         z = self.layer5(y)
         outputs16 = [f(z) for f in self.outputs16]
-        return (outputs04, outputs08, outputs16, v) if dual_inp else (outputs04, outputs08, outputs16)
+        return (
+            (outputs04, outputs08, outputs16, v)
+            if dual_inp
+            else (outputs04, outputs08, outputs16)
+        )
 
 
 class _IGEVFeature(nn.Module):
     def __init__(self):
         super().__init__()
-        model = timm.create_model("mobilenetv2_100", pretrained=False, features_only=True)
+        model = timm.create_model(
+            "mobilenetv2_100", pretrained=False, features_only=True
+        )
         layers = [1, 2, 3, 5, 6]
         channels = [16, 24, 32, 96, 160]
 
@@ -518,10 +553,18 @@ class _IGEVFeature(nn.Module):
         self.block3 = nn.Sequential(*model.blocks[layers[2] : layers[3]])
         self.block4 = nn.Sequential(*model.blocks[layers[3] : layers[4]])
 
-        self.deconv32_16 = _IGEVConv2xIN(channels[4], channels[3], deconv=True, concat=True)
-        self.deconv16_8 = _IGEVConv2xIN(channels[3] * 2, channels[2], deconv=True, concat=True)
-        self.deconv8_4 = _IGEVConv2xIN(channels[2] * 2, channels[1], deconv=True, concat=True)
-        self.conv4 = _IGEVBasicConvIN(channels[1] * 2, channels[1] * 2, kernel_size=3, stride=1, padding=1)
+        self.deconv32_16 = _IGEVConv2xIN(
+            channels[4], channels[3], deconv=True, concat=True
+        )
+        self.deconv16_8 = _IGEVConv2xIN(
+            channels[3] * 2, channels[2], deconv=True, concat=True
+        )
+        self.deconv8_4 = _IGEVConv2xIN(
+            channels[2] * 2, channels[1], deconv=True, concat=True
+        )
+        self.conv4 = _IGEVBasicConvIN(
+            channels[1] * 2, channels[1] * 2, kernel_size=3, stride=1, padding=1
+        )
 
     def forward(self, x: torch.Tensor) -> List[torch.Tensor]:
         x = self.bn1(self.conv_stem(x))
@@ -541,7 +584,9 @@ class _IGEVFeature(nn.Module):
 
 
 class _IGEVDispHead(nn.Module):
-    def __init__(self, input_dim: int = 128, hidden_dim: int = 256, output_dim: int = 1):
+    def __init__(
+        self, input_dim: int = 128, hidden_dim: int = 256, output_dim: int = 1
+    ):
         super().__init__()
         self.conv1 = nn.Conv2d(input_dim, hidden_dim, 3, padding=1)
         self.conv2 = nn.Conv2d(hidden_dim, output_dim, 3, padding=1)
@@ -555,9 +600,15 @@ class _IGEVConvGRU(nn.Module):
     def __init__(self, hidden_dim: int, input_dim: int, kernel_size: int = 3):
         super().__init__()
         padding = kernel_size // 2
-        self.convz = nn.Conv2d(hidden_dim + input_dim, hidden_dim, kernel_size, padding=padding)
-        self.convr = nn.Conv2d(hidden_dim + input_dim, hidden_dim, kernel_size, padding=padding)
-        self.convq = nn.Conv2d(hidden_dim + input_dim, hidden_dim, kernel_size, padding=padding)
+        self.convz = nn.Conv2d(
+            hidden_dim + input_dim, hidden_dim, kernel_size, padding=padding
+        )
+        self.convr = nn.Conv2d(
+            hidden_dim + input_dim, hidden_dim, kernel_size, padding=padding
+        )
+        self.convq = nn.Conv2d(
+            hidden_dim + input_dim, hidden_dim, kernel_size, padding=padding
+        )
 
     def forward(
         self,
@@ -600,14 +651,20 @@ def _igev_pool2x(x: torch.Tensor) -> torch.Tensor:
 
 def _igev_interp(x: torch.Tensor, dest: torch.Tensor) -> torch.Tensor:
     original_dtype = x.dtype
-    if torch.cuda.is_available() and hasattr(torch, "amp") and hasattr(torch.amp, "autocast"):
+    if (
+        torch.cuda.is_available()
+        and hasattr(torch, "amp")
+        and hasattr(torch.amp, "autocast")
+    ):
         ctx = torch.amp.autocast("cuda", enabled=False)
     elif torch.cuda.is_available():
         ctx = torch.cuda.amp.autocast(enabled=False)
     else:
         ctx = nullcontext()
     with ctx:
-        output = F.interpolate(x.float(), dest.shape[2:], mode="bilinear", align_corners=True)
+        output = F.interpolate(
+            x.float(), dest.shape[2:], mode="bilinear", align_corners=True
+        )
     return output.to(original_dtype) if original_dtype != torch.float32 else output
 
 
@@ -616,11 +673,17 @@ class _IGEVBasicMultiUpdateBlock(nn.Module):
         super().__init__()
         self.args = args
         self.encoder = _IGEVBasicMotionEncoder(args)
-        self.gru04 = _IGEVConvGRU(hidden_dims[2], 128 + hidden_dims[1] * (args.n_gru_layers > 1))
-        self.gru08 = _IGEVConvGRU(hidden_dims[1], hidden_dims[0] * (args.n_gru_layers == 3) + hidden_dims[2])
+        self.gru04 = _IGEVConvGRU(
+            hidden_dims[2], 128 + hidden_dims[1] * (args.n_gru_layers > 1)
+        )
+        self.gru08 = _IGEVConvGRU(
+            hidden_dims[1], hidden_dims[0] * (args.n_gru_layers == 3) + hidden_dims[2]
+        )
         self.gru16 = _IGEVConvGRU(hidden_dims[0], hidden_dims[1])
         self.disp_head = _IGEVDispHead(hidden_dims[2], hidden_dim=256, output_dim=1)
-        self.mask_feat_4 = nn.Sequential(nn.Conv2d(hidden_dims[2], 32, 3, padding=1), nn.ReLU(inplace=True))
+        self.mask_feat_4 = nn.Sequential(
+            nn.Conv2d(hidden_dims[2], 32, 3, padding=1), nn.ReLU(inplace=True)
+        )
 
     def forward(
         self,
@@ -637,13 +700,20 @@ class _IGEVBasicMultiUpdateBlock(nn.Module):
             net[2] = self.gru16(net[2], *(inp[2]), _igev_pool2x(net[1]))
         if iter08:
             if self.args.n_gru_layers > 2:
-                net[1] = self.gru08(net[1], *(inp[1]), _igev_pool2x(net[0]), _igev_interp(net[2], net[1]))
+                net[1] = self.gru08(
+                    net[1],
+                    *(inp[1]),
+                    _igev_pool2x(net[0]),
+                    _igev_interp(net[2], net[1]),
+                )
             else:
                 net[1] = self.gru08(net[1], *(inp[1]), _igev_pool2x(net[0]))
         if iter04:
             motion_features = self.encoder(disp, corr)
             if self.args.n_gru_layers > 1:
-                net[0] = self.gru04(net[0], *(inp[0]), motion_features, _igev_interp(net[1], net[0]))
+                net[0] = self.gru04(
+                    net[0], *(inp[0]), motion_features, _igev_interp(net[1], net[0])
+                )
             else:
                 net[0] = self.gru04(net[0], *(inp[0]), motion_features)
 
@@ -673,7 +743,9 @@ class _IGEVCombinedGeoEncodingVolume:
 
         batch, height, width, _, width2 = init_corr.shape
         geo_batch, channels, disp_levels, geo_height, geo_width = geo_volume.shape
-        geo_volume = geo_volume.permute(0, 3, 4, 1, 2).reshape(geo_batch * geo_height * geo_width, channels, 1, disp_levels)
+        geo_volume = geo_volume.permute(0, 3, 4, 1, 2).reshape(
+            geo_batch * geo_height * geo_width, channels, 1, disp_levels
+        )
         init_corr = init_corr.reshape(batch * height * width, 1, 1, width2)
 
         self.geo_volume_pyramid.append(geo_volume)
@@ -694,7 +766,9 @@ class _IGEVCombinedGeoEncodingVolume:
 
         for level in range(self.num_levels):
             geo_volume = self.geo_volume_pyramid[level]
-            dx = torch.linspace(-radius, radius, 2 * radius + 1, device=disp.device, dtype=disp.dtype)
+            dx = torch.linspace(
+                -radius, radius, 2 * radius + 1, device=disp.device, dtype=disp.dtype
+            )
             dx = dx.view(1, 1, 2 * radius + 1, 1)
             x0 = dx + disp.reshape(batch * height * width, 1, 1, 1) / (2**level)
             y0 = torch.zeros_like(x0)
@@ -730,16 +804,76 @@ class _IGEVHourglass(nn.Module):
     def __init__(self, in_channels: int):
         super().__init__()
         self.conv1 = nn.Sequential(
-            _IGEVBasicConv(in_channels, in_channels * 2, is_3d=True, bn=True, relu=True, kernel_size=3, padding=1, stride=2, dilation=1),
-            _IGEVBasicConv(in_channels * 2, in_channels * 2, is_3d=True, bn=True, relu=True, kernel_size=3, padding=1, stride=1, dilation=1),
+            _IGEVBasicConv(
+                in_channels,
+                in_channels * 2,
+                is_3d=True,
+                bn=True,
+                relu=True,
+                kernel_size=3,
+                padding=1,
+                stride=2,
+                dilation=1,
+            ),
+            _IGEVBasicConv(
+                in_channels * 2,
+                in_channels * 2,
+                is_3d=True,
+                bn=True,
+                relu=True,
+                kernel_size=3,
+                padding=1,
+                stride=1,
+                dilation=1,
+            ),
         )
         self.conv2 = nn.Sequential(
-            _IGEVBasicConv(in_channels * 2, in_channels * 4, is_3d=True, bn=True, relu=True, kernel_size=3, padding=1, stride=2, dilation=1),
-            _IGEVBasicConv(in_channels * 4, in_channels * 4, is_3d=True, bn=True, relu=True, kernel_size=3, padding=1, stride=1, dilation=1),
+            _IGEVBasicConv(
+                in_channels * 2,
+                in_channels * 4,
+                is_3d=True,
+                bn=True,
+                relu=True,
+                kernel_size=3,
+                padding=1,
+                stride=2,
+                dilation=1,
+            ),
+            _IGEVBasicConv(
+                in_channels * 4,
+                in_channels * 4,
+                is_3d=True,
+                bn=True,
+                relu=True,
+                kernel_size=3,
+                padding=1,
+                stride=1,
+                dilation=1,
+            ),
         )
         self.conv3 = nn.Sequential(
-            _IGEVBasicConv(in_channels * 4, in_channels * 6, is_3d=True, bn=True, relu=True, kernel_size=3, padding=1, stride=2, dilation=1),
-            _IGEVBasicConv(in_channels * 6, in_channels * 6, is_3d=True, bn=True, relu=True, kernel_size=3, padding=1, stride=1, dilation=1),
+            _IGEVBasicConv(
+                in_channels * 4,
+                in_channels * 6,
+                is_3d=True,
+                bn=True,
+                relu=True,
+                kernel_size=3,
+                padding=1,
+                stride=2,
+                dilation=1,
+            ),
+            _IGEVBasicConv(
+                in_channels * 6,
+                in_channels * 6,
+                is_3d=True,
+                bn=True,
+                relu=True,
+                kernel_size=3,
+                padding=1,
+                stride=1,
+                dilation=1,
+            ),
         )
 
         self.conv3_up = _IGEVBasicConv(
@@ -777,14 +911,56 @@ class _IGEVHourglass(nn.Module):
         )
 
         self.agg_0 = nn.Sequential(
-            _IGEVBasicConv(in_channels * 8, in_channels * 4, is_3d=True, kernel_size=1, padding=0, stride=1),
-            _IGEVBasicConv(in_channels * 4, in_channels * 4, is_3d=True, kernel_size=3, padding=1, stride=1),
-            _IGEVBasicConv(in_channels * 4, in_channels * 4, is_3d=True, kernel_size=3, padding=1, stride=1),
+            _IGEVBasicConv(
+                in_channels * 8,
+                in_channels * 4,
+                is_3d=True,
+                kernel_size=1,
+                padding=0,
+                stride=1,
+            ),
+            _IGEVBasicConv(
+                in_channels * 4,
+                in_channels * 4,
+                is_3d=True,
+                kernel_size=3,
+                padding=1,
+                stride=1,
+            ),
+            _IGEVBasicConv(
+                in_channels * 4,
+                in_channels * 4,
+                is_3d=True,
+                kernel_size=3,
+                padding=1,
+                stride=1,
+            ),
         )
         self.agg_1 = nn.Sequential(
-            _IGEVBasicConv(in_channels * 4, in_channels * 2, is_3d=True, kernel_size=1, padding=0, stride=1),
-            _IGEVBasicConv(in_channels * 2, in_channels * 2, is_3d=True, kernel_size=3, padding=1, stride=1),
-            _IGEVBasicConv(in_channels * 2, in_channels * 2, is_3d=True, kernel_size=3, padding=1, stride=1),
+            _IGEVBasicConv(
+                in_channels * 4,
+                in_channels * 2,
+                is_3d=True,
+                kernel_size=1,
+                padding=0,
+                stride=1,
+            ),
+            _IGEVBasicConv(
+                in_channels * 2,
+                in_channels * 2,
+                is_3d=True,
+                kernel_size=3,
+                padding=1,
+                stride=1,
+            ),
+            _IGEVBasicConv(
+                in_channels * 2,
+                in_channels * 2,
+                is_3d=True,
+                kernel_size=3,
+                padding=1,
+                stride=1,
+            ),
         )
 
         self.feature_att_8 = _IGEVFeatureAtt(in_channels * 2, 64)
@@ -799,10 +975,14 @@ class _IGEVHourglass(nn.Module):
         conv3 = self.feature_att_32(self.conv3(conv2), features[3])
 
         conv3_up = self.conv3_up(conv3)
-        conv2 = self.feature_att_up_16(self.agg_0(torch.cat((conv3_up, conv2), dim=1)), features[2])
+        conv2 = self.feature_att_up_16(
+            self.agg_0(torch.cat((conv3_up, conv2), dim=1)), features[2]
+        )
 
         conv2_up = self.conv2_up(conv2)
-        conv1 = self.feature_att_up_8(self.agg_1(torch.cat((conv2_up, conv1), dim=1)), features[1])
+        conv1 = self.feature_att_up_8(
+            self.agg_1(torch.cat((conv2_up, conv1), dim=1)), features[1]
+        )
         return self.conv1_up(conv1)
 
 
@@ -817,9 +997,14 @@ class _IGEVStereoNet(nn.Module):
             norm_fn="batch",
             downsample=config.n_downsample,
         )
-        self.update_block = _IGEVBasicMultiUpdateBlock(config, hidden_dims=config.hidden_dims)
+        self.update_block = _IGEVBasicMultiUpdateBlock(
+            config, hidden_dims=config.hidden_dims
+        )
         self.context_zqr_convs = nn.ModuleList(
-            [nn.Conv2d(context_dims[idx], config.hidden_dims[idx] * 3, 3, padding=1) for idx in range(config.n_gru_layers)]
+            [
+                nn.Conv2d(context_dims[idx], config.hidden_dims[idx] * 3, 3, padding=1)
+                for idx in range(config.n_gru_layers)
+            ]
         )
 
         self.feature = _IGEVFeature()
@@ -837,7 +1022,9 @@ class _IGEVStereoNet(nn.Module):
             nn.ReLU(),
         )
 
-        self.spx = nn.Sequential(nn.ConvTranspose2d(64, 9, kernel_size=4, stride=2, padding=1))
+        self.spx = nn.Sequential(
+            nn.ConvTranspose2d(64, 9, kernel_size=4, stride=2, padding=1)
+        )
         self.spx_2 = _IGEVConv2xIN(24, 32, True)
         self.spx_4 = nn.Sequential(
             _IGEVBasicConvIN(96, 24, kernel_size=3, stride=1, padding=1),
@@ -847,12 +1034,16 @@ class _IGEVStereoNet(nn.Module):
         )
 
         self.spx_2_gru = _IGEVConv2x(32, 32, True)
-        self.spx_gru = nn.Sequential(nn.ConvTranspose2d(64, 9, kernel_size=4, stride=2, padding=1))
+        self.spx_gru = nn.Sequential(
+            nn.ConvTranspose2d(64, 9, kernel_size=4, stride=2, padding=1)
+        )
 
         self.conv = _IGEVBasicConvIN(96, 96, kernel_size=3, padding=1, stride=1)
         self.desc = nn.Conv2d(96, 96, kernel_size=1, padding=0, stride=1)
 
-        self.corr_stem = _IGEVBasicConv(8, 8, is_3d=True, kernel_size=3, stride=1, padding=1)
+        self.corr_stem = _IGEVBasicConv(
+            8, 8, is_3d=True, kernel_size=3, stride=1, padding=1
+        )
         self.corr_feature_att = _IGEVFeatureAtt(8, 96)
         self.cost_agg = _IGEVHourglass(8)
         self.classifier = nn.Conv3d(8, 1, 3, 1, 1, bias=False)
@@ -862,7 +1053,9 @@ class _IGEVStereoNet(nn.Module):
             if isinstance(module, nn.BatchNorm2d):
                 module.eval()
 
-    def upsample_disp(self, disp: torch.Tensor, mask_feat_4: torch.Tensor, stem_2x: torch.Tensor) -> torch.Tensor:
+    def upsample_disp(
+        self, disp: torch.Tensor, mask_feat_4: torch.Tensor, stem_2x: torch.Tensor
+    ) -> torch.Tensor:
         amp_dtype = getattr(torch, self.args.precision_dtype, torch.float16)
         with _igev_autocast(self.args.mixed_precision, amp_dtype):
             xspx = self.spx_2_gru(mask_feat_4, stem_2x)
@@ -894,8 +1087,12 @@ class _IGEVStereoNet(nn.Module):
 
             match_left = self.desc(self.conv(features_left[0]))
             match_right = self.desc(self.conv(features_right[0]))
-            gwc_volume = _igev_build_gwc_volume(match_left, match_right, self.args.max_disp // 4, 8)
-            gwc_volume = self.corr_feature_att(self.corr_stem(gwc_volume), features_left[0])
+            gwc_volume = _igev_build_gwc_volume(
+                match_left, match_right, self.args.max_disp // 4, 8
+            )
+            gwc_volume = self.corr_feature_att(
+                self.corr_stem(gwc_volume), features_left[0]
+            )
             geo_encoding_volume = self.cost_agg(gwc_volume, features_left)
 
             prob = F.softmax(self.classifier(geo_encoding_volume).squeeze(1), dim=1)
@@ -909,7 +1106,10 @@ class _IGEVStereoNet(nn.Module):
             cnet_list = self.cnet(image1, num_layers=self.args.n_gru_layers)
             net_list = [torch.tanh(x[0]) for x in cnet_list]
             inp_list = [torch.relu(x[1]) for x in cnet_list]
-            inp_list = [list(conv(inp).split(split_size=conv.out_channels // 3, dim=1)) for inp, conv in zip(inp_list, self.context_zqr_convs)]
+            inp_list = [
+                list(conv(inp).split(split_size=conv.out_channels // 3, dim=1))
+                for inp, conv in zip(inp_list, self.context_zqr_convs)
+            ]
 
         geo_fn = _IGEVCombinedGeoEncodingVolume(
             match_left.float(),
@@ -920,7 +1120,9 @@ class _IGEVStereoNet(nn.Module):
         )
 
         batch, _, height, width = match_left.shape
-        coords = torch.arange(width, device=match_left.device, dtype=match_left.dtype).reshape(1, 1, width, 1)
+        coords = torch.arange(
+            width, device=match_left.device, dtype=match_left.dtype
+        ).reshape(1, 1, width, 1)
         coords = coords.repeat(batch, height, 1, 1)
 
         disp = init_disp
@@ -947,7 +1149,9 @@ class _IGEVStereoNet(nn.Module):
         if test_mode:
             return disp_preds[-1]
 
-        init_disp = _igev_context_upsample(init_disp * 4.0, spx_pred.float()).unsqueeze(1)
+        init_disp = _igev_context_upsample(init_disp * 4.0, spx_pred.float()).unsqueeze(
+            1
+        )
         return init_disp, disp_preds
 
 
@@ -976,12 +1180,40 @@ def _default_checkpoint_candidates(config: IGEVStereoConfig) -> List[str]:
     checkpoint_name = os.path.basename(checkpoint_relpath)
     candidates = [
         env_path,
-        os.path.join(repo_root, "third-party", "IGEV", "IGEV-Stereo", "pretrained_models", checkpoint_relpath),
+        os.path.join(
+            repo_root,
+            "third-party",
+            "IGEV",
+            "IGEV-Stereo",
+            "pretrained_models",
+            checkpoint_relpath,
+        ),
         os.path.join(repo_root, "pretrained_models", checkpoint_relpath),
-        os.path.expanduser(os.path.join("~", ".cache", "stereo_matching", "igev_stereo", checkpoint_relpath)),
-        os.path.join(repo_root, "third-party", "IGEV", "IGEV-Stereo", "pretrained_models", config.variant, checkpoint_name),
+        os.path.expanduser(
+            os.path.join(
+                "~", ".cache", "stereo_matching", "igev_stereo", checkpoint_relpath
+            )
+        ),
+        os.path.join(
+            repo_root,
+            "third-party",
+            "IGEV",
+            "IGEV-Stereo",
+            "pretrained_models",
+            config.variant,
+            checkpoint_name,
+        ),
         os.path.join(repo_root, "pretrained_models", config.variant, checkpoint_name),
-        os.path.expanduser(os.path.join("~", ".cache", "stereo_matching", "igev_stereo", config.variant, checkpoint_name)),
+        os.path.expanduser(
+            os.path.join(
+                "~",
+                ".cache",
+                "stereo_matching",
+                "igev_stereo",
+                config.variant,
+                checkpoint_name,
+            )
+        ),
     ]
     return [os.path.abspath(os.path.expanduser(path)) for path in candidates if path]
 
@@ -993,9 +1225,15 @@ class IGEVStereoModel(BaseStereoModel):
         super().__init__(config)
         self.net = _IGEVStereoNet(config)
 
-    def forward(self, left: torch.Tensor, right: torch.Tensor) -> Union[torch.Tensor, List[torch.Tensor]]:
-        mean = torch.tensor(self.config.mean, device=left.device, dtype=left.dtype).view(1, 3, 1, 1)
-        std = torch.tensor(self.config.std, device=left.device, dtype=left.dtype).view(1, 3, 1, 1)
+    def forward(
+        self, left: torch.Tensor, right: torch.Tensor
+    ) -> Union[torch.Tensor, List[torch.Tensor]]:
+        mean = torch.tensor(
+            self.config.mean, device=left.device, dtype=left.dtype
+        ).view(1, 3, 1, 1)
+        std = torch.tensor(self.config.std, device=left.device, dtype=left.dtype).view(
+            1, 3, 1, 1
+        )
 
         left_255 = (left * std + mean) * 255.0
         right_255 = (right * std + mean) * 255.0
@@ -1003,7 +1241,12 @@ class IGEVStereoModel(BaseStereoModel):
         padder = _IGEVInputPadder(left_255.shape, divis_by=32)
         left_pad, right_pad = padder.pad(left_255, right_255)
 
-        preds = self.net(left_pad, right_pad, iters=self.config.num_iters, test_mode=not self.training)
+        preds = self.net(
+            left_pad,
+            right_pad,
+            iters=self.config.num_iters,
+            test_mode=not self.training,
+        )
         if self.training:
             init_disp, disp_preds = preds
             full_sequence = [init_disp] + disp_preds
@@ -1022,7 +1265,14 @@ class IGEVStereoModel(BaseStereoModel):
     ) -> "IGEVStereoModel":
         if model_id in _IGEV_VARIANT_MAP:
             config = IGEVStereoConfig.from_variant(model_id)
-            checkpoint_path = next((path for path in _default_checkpoint_candidates(config) if os.path.isfile(path)), None)
+            checkpoint_path = next(
+                (
+                    path
+                    for path in _default_checkpoint_candidates(config)
+                    if os.path.isfile(path)
+                ),
+                None,
+            )
             if checkpoint_path is None:
                 try:
                     from huggingface_hub import hf_hub_download
@@ -1032,7 +1282,9 @@ class IGEVStereoModel(BaseStereoModel):
                         filename=config.checkpoint_filename,
                     )
                 except Exception as exc:
-                    searched = "\n".join(f"  - {path}" for path in _default_checkpoint_candidates(config))
+                    searched = "\n".join(
+                        f"  - {path}" for path in _default_checkpoint_candidates(config)
+                    )
                     raise RuntimeError(
                         "Could not resolve a checkpoint for 'igev-stereo'. "
                         "Tried Hugging Face Hub and the usual local checkpoint locations.\n"
@@ -1044,7 +1296,9 @@ class IGEVStereoModel(BaseStereoModel):
                         f"HF error: {exc}"
                     ) from exc
         elif os.path.isfile(model_id):
-            config = IGEVStereoConfig(variant=_resolve_local_variant(kwargs.pop("variant", "sceneflow")))
+            config = IGEVStereoConfig(
+                variant=_resolve_local_variant(kwargs.pop("variant", "sceneflow"))
+            )
             checkpoint_path = model_id
         else:
             raise ValueError(
@@ -1055,7 +1309,9 @@ class IGEVStereoModel(BaseStereoModel):
         try:
             raw = torch.load(checkpoint_path, map_location=device, weights_only=True)
         except Exception:
-            logger.warning("weights_only=True failed for IGEV-Stereo; retrying with weights_only=False.")
+            logger.warning(
+                "weights_only=True failed for IGEV-Stereo; retrying with weights_only=False."
+            )
             raw = torch.load(checkpoint_path, map_location=device, weights_only=False)
 
         state_dict = _extract_state_dict(raw)
@@ -1064,18 +1320,25 @@ class IGEVStereoModel(BaseStereoModel):
         remapped_state_dict = {}
         for key, value in state_dict.items():
             stripped = key[len("module.") :] if key.startswith("module.") else key
-            remapped_key = stripped if stripped.startswith("net.") else f"net.{stripped}"
+            remapped_key = (
+                stripped if stripped.startswith("net.") else f"net.{stripped}"
+            )
             remapped_state_dict[remapped_key] = value
 
         try:
             model.load_state_dict(remapped_state_dict, strict=True)
         except RuntimeError as exc:
-            logger.warning("strict=True load failed for IGEV-Stereo: %s\nRetrying with strict=False.", exc)
+            logger.warning(
+                "strict=True load failed for IGEV-Stereo: %s\nRetrying with strict=False.",
+                exc,
+            )
             incompatible = model.load_state_dict(remapped_state_dict, strict=False)
             if incompatible.missing_keys:
                 logger.warning("Missing keys: %s", incompatible.missing_keys)
             if incompatible.unexpected_keys:
                 logger.warning("Unexpected keys: %s", incompatible.unexpected_keys)
 
-        logger.info("Loaded IGEVStereoModel (%s) from '%s'", config.variant, checkpoint_path)
+        logger.info(
+            "Loaded IGEVStereoModel (%s) from '%s'", config.variant, checkpoint_path
+        )
         return model

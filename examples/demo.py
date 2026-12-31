@@ -15,11 +15,11 @@ from PIL import Image
 # -----------------------------------------------------------------------
 # Configuration — edit these as needed
 # -----------------------------------------------------------------------
-LEFT_IMAGE  = "assets/example1/left.png"
+LEFT_IMAGE = "assets/example1/left.png"
 RIGHT_IMAGE = "assets/example1/right.png"
-OUTPUT_DIR  = "examples/output"
-COLORMAP    = "turbo"
-DEVICE      = None   # None = auto-detect (cuda > mps > cpu)
+OUTPUT_DIR = "examples/output"
+COLORMAP = "turbo"
+DEVICE = None  # None = auto-detect (cuda > mps > cpu)
 
 # All registered model variants to run
 MODELS = [
@@ -58,6 +58,7 @@ MODELS = [
 
 def get_device():
     import torch
+
     if DEVICE is not None:
         return DEVICE
     if torch.cuda.is_available():
@@ -69,14 +70,16 @@ def get_device():
 
 def load_model(model_id, device):
     from stereo_matching import AutoStereoModel
+
     print(f"  Loading '{model_id}' ...")
     return AutoStereoModel.from_pretrained(model_id, device=device)
 
 
 def run_inference(model, processor, left_img, right_img):
     import torch
-    inputs  = processor(left_img, right_img)
-    left_t  = inputs["left_values"].to(next(model.parameters()).device)
+
+    inputs = processor(left_img, right_img)
+    left_t = inputs["left_values"].to(next(model.parameters()).device)
     right_t = inputs["right_values"].to(next(model.parameters()).device)
 
     t0 = time.perf_counter()
@@ -106,7 +109,7 @@ def main():
     device = get_device()
     print(f"Device: {device}\n")
 
-    left_img  = Image.open(LEFT_IMAGE).convert("RGB")
+    left_img = Image.open(LEFT_IMAGE).convert("RGB")
     right_img = Image.open(RIGHT_IMAGE).convert("RGB")
     print(f"Images: {LEFT_IMAGE}  ({left_img.width}×{left_img.height})\n")
 
@@ -124,7 +127,9 @@ def main():
 
             disp = result.disparity
             print(f"  Time      : {elapsed * 1000:.1f} ms")
-            print(f"  Disparity : {disp.min():.1f} – {disp.max():.1f} px  (mean {disp.mean():.1f})")
+            print(
+                f"  Disparity : {disp.min():.1f} – {disp.max():.1f} px  (mean {disp.mean():.1f})"
+            )
             print(f"  Saved to  : {path}\n")
 
             del model

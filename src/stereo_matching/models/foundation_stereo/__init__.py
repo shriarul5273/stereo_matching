@@ -11,6 +11,7 @@ from ...registry import MODEL_REGISTRY
 
 def _load_model_cls():
     from .modeling_foundation_stereo import FoundationStereoModel
+
     return FoundationStereoModel
 
 
@@ -25,6 +26,7 @@ MODEL_REGISTRY.register(
 def __getattr__(name):
     if name == "FoundationStereoModel":
         from .modeling_foundation_stereo import FoundationStereoModel
+
         return FoundationStereoModel
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 

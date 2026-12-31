@@ -24,11 +24,15 @@ from .models import s2m2
 from .models import unimatch
 
 
-def load_dataset(name, split="train", root=None, download=True, transform=None, **kwargs):
+def load_dataset(
+    name, split="train", root=None, download=True, transform=None, **kwargs
+):
     """Load a stereo dataset by name. See :mod:`stereo_matching.data` for details."""
     from .data import load_dataset as _load
 
-    return _load(name, split=split, root=root, download=download, transform=transform, **kwargs)
+    return _load(
+        name, split=split, root=root, download=download, transform=transform, **kwargs
+    )
 
 
 def __getattr__(name):

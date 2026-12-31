@@ -11,6 +11,7 @@ from ...registry import MODEL_REGISTRY
 
 def _load_model_cls():
     from .modeling_raft_stereo import RaftStereoModel
+
     return RaftStereoModel
 
 
@@ -25,6 +26,7 @@ MODEL_REGISTRY.register(
 def __getattr__(name):
     if name == "RaftStereoModel":
         from .modeling_raft_stereo import RaftStereoModel
+
         return RaftStereoModel
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 

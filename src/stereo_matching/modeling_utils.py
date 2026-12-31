@@ -188,8 +188,14 @@ class BaseStereoModel(nn.Module):
         backbone = self._backbone_module()
         backbone_ids = {id(p) for p in backbone.parameters()} if backbone else set()
 
-        other_params = [p for p in self.parameters() if id(p) not in backbone_ids and p.requires_grad]
-        backbone_params = [p for p in self.parameters() if id(p) in backbone_ids and p.requires_grad]
+        other_params = [
+            p
+            for p in self.parameters()
+            if id(p) not in backbone_ids and p.requires_grad
+        ]
+        backbone_params = [
+            p for p in self.parameters() if id(p) in backbone_ids and p.requires_grad
+        ]
 
         return [
             {"params": other_params, "lr_scale": 1.0},

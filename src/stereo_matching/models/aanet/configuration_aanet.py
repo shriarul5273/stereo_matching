@@ -9,7 +9,7 @@ from ...configuration_utils import BaseStereoConfig
 
 # Variant ID → internal variant name
 _AANET_VARIANT_MAP = {
-    "aanet":           "kitti15",
+    "aanet": "kitti15",
     "aanet-kitti2012": "kitti12",
     "aanet-sceneflow": "sceneflow",
 }
@@ -18,8 +18,8 @@ _AANET_HUB_REPO_ID = "shriarul5273/AANet"
 
 # Local filename used when caching the downloaded checkpoint.
 _AANET_CHECKPOINT_FILES = {
-    "kitti15":   "aanet_kitti15.pth",
-    "kitti12":   "aanet_kitti12.pth",
+    "kitti15": "aanet_kitti15.pth",
+    "kitti12": "aanet_kitti12.pth",
     "sceneflow": "aanet_sceneflow.pth",
 }
 
@@ -57,16 +57,16 @@ class AANetConfig(BaseStereoConfig):
         **kwargs: Any,
     ):
         super().__init__(**kwargs)
-        self.variant           = variant
-        self.max_disp          = max_disp
-        self.num_downsample    = num_downsample
+        self.variant = variant
+        self.max_disp = max_disp
+        self.num_downsample = num_downsample
         self.feature_similarity = feature_similarity
-        self.num_scales        = num_scales
-        self.num_fusions       = num_fusions
-        self.num_stage_blocks  = num_stage_blocks
+        self.num_scales = num_scales
+        self.num_fusions = num_fusions
+        self.num_stage_blocks = num_stage_blocks
         self.num_deform_blocks = num_deform_blocks
         self.deformable_groups = deformable_groups
-        self.mdconv_dilation   = mdconv_dilation
+        self.mdconv_dilation = mdconv_dilation
 
     @classmethod
     def from_variant(cls, variant_id: str) -> "AANetConfig":
