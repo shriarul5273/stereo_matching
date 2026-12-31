@@ -247,9 +247,8 @@ def run_comparison(
 
     for i, model_id in enumerate([model_a, model_b], start=1):
         progress((i - 1) / 2, desc=f"Running {model_id} ...")
-        glb_fd, glb_path = tempfile.mkstemp(
-            suffix=".glb", prefix=f"{model_id.replace('-', '_')}_"
-        )
+        # The model name comes from the request, so it is kept out of the path.
+        glb_fd, glb_path = tempfile.mkstemp(suffix=".glb", prefix="stereo_")
         os.close(glb_fd)
 
         try:
