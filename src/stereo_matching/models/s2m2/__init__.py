@@ -11,6 +11,7 @@ from ...registry import MODEL_REGISTRY
 
 def _load_model_cls():
     from .modeling_s2m2 import S2M2Model
+
     return S2M2Model
 
 
@@ -25,6 +26,7 @@ MODEL_REGISTRY.register(
 def __getattr__(name):
     if name == "S2M2Model":
         from .modeling_s2m2 import S2M2Model
+
         return S2M2Model
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 

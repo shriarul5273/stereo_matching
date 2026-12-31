@@ -18,7 +18,7 @@ These are installed by `pip install stereo_matching`:
 | Package | Declared version | Purpose |
 |---|---|---|
 | `torch` | `>=2.9.0` | Models and tensor operations |
-| `torchvision` | `>=0.15` | Vision operations, including AANet deformable convolution |
+| `torchvision` | `>=0.24` | Vision operations, including AANet deformable convolution |
 | `Pillow` | `>=9.0` | Image loading and RGB conversion |
 | `numpy` | `>=1.24` | Array outputs and numerical operations |
 | `matplotlib` | `>=3.6` | Disparity colormaps and plotting fallback |
@@ -27,7 +27,7 @@ These are installed by `pip install stereo_matching`:
 | `einops` | `>=0.6` | Tensor rearrangement utility retained by the model stack |
 | `timm` | `>=0.9.1` | Backbones used by FoundationStereo and IGEV families |
 | `tqdm` | unpinned | Progress reporting in model utilities |
-| `open3d` | unpinned | Interactive point-cloud viewer |
+| `omegaconf` | unpinned | Config objects stored in FoundationStereo checkpoints |
 
 For headless servers, `opencv-python-headless` provides the same `cv2` API, but
 the project currently declares `opencv-python`. Adjust the environment
@@ -89,19 +89,21 @@ modules and falls back to the pure-PyTorch implementation when they are absent.
 Their source trees are not bundled in this repository; build them from the
 compatible upstream RAFT-Stereo source if needed.
 
-## Features not represented by extras
+## Optional extras
 
-There is currently no `[data]` extra or bundled dataset module. Dataset
-integration is application-owned; see [data.md](data.md).
+| Extra | Installs | Needed for |
+|---|---|---|
+| `viz` | `open3d` | The interactive point-cloud viewer |
+| `quantize` | `torchao` | INT8 quantization on torch 2.11 or newer |
+| `export` | `onnx`, `onnxruntime` | ONNX export and graph quantization |
 
-There is also no `[viz]` extra at present: `open3d` is declared as a core
-dependency. The viewer still imports it lazily, and `backend="matplotlib"` or
-`backend="none"` can be used without opening an Open3D window.
+On torch older than 2.11, INT8 uses `torch.ao.quantization` and needs no extra.
 
 ## CI installation behavior
 
-The fast matrix installs CPU-only PyTorch, ONNX, and ONNX Runtime wheels and
-exercises export plus INT8 graph quantization on a small offline stereo model.
+The fast matrix installs CPU-only PyTorch, ONNX, ONNX Runtime and torchao,
+runs a forward and backward pass of each family (except FoundationStereo) with
+random weights, and exercises export and quantization on a small model.
 The scheduled slow workflow installs the full project plus `scipy` and `gdown`,
 then attempts pretrained inference for every registered variant. It does not
 claim that every pretrained family is ONNX-compatible.

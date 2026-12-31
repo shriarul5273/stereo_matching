@@ -10,7 +10,7 @@
 
 <h3 align="center">A unified Python library for stereo depth estimation</h3>
 
-<h3 align="center">Inference - CLI - 3D Visualization - ONNX - Quantization</h3>
+<h3 align="center">Inference - Evaluation - Training - Video - Visualization - ONNX</h3>
 
 ---
 
@@ -18,17 +18,15 @@
 
 It is built around the practical stereo workflow: run inference with one line, inspect models from the CLI, and turn calibrated disparity into depth maps and point clouds with the same library.
 
-> **Current scope:** inference, model/config loading, preprocessing,
-> postprocessing, CLI prediction, reduced-precision inference, ONNX export and
-> quantization, and visualization are implemented. Dataset
-> loaders, a packaged evaluator, trainer classes, and built-in losses are not
-> included yet. Their documentation pages describe custom integration patterns
-> and clearly mark reserved APIs.
+The library covers inference, stereo datasets, evaluation, fine-tuning, video,
+visualization, pruning, reduced precision and ONNX export.
 
 ## Installation
 
 ```bash
 pip install stereo_matching
+pip install "stereo_matching[viz]"       # interactive open3d viewer
+pip install "stereo_matching[quantize]"  # INT8 on torch 2.11+
 ```
 
 See [docs/dependencies.md](docs/dependencies.md) for runtime, development, and
@@ -46,9 +44,9 @@ from stereo_matching import pipeline
 pipe = pipeline("stereo-matching", model="raft-stereo")
 result = pipe("left.png", "right.png", focal_length=721.5, baseline=0.54)
 
-disparity = result.disparity          # np.ndarray, float32, (H, W)
-depth_map = result.depth              # np.ndarray, float32, (H, W) or None
-colored   = result.colored_disparity  # np.ndarray, uint8,   (H, W, 3)
+disparity = result.disparity  # np.ndarray, float32, (H, W)
+depth_map = result.depth  # np.ndarray, float32, (H, W) or None
+colored = result.colored_disparity  # np.ndarray, uint8,   (H, W, 3)
 ```
 
 For full control over preprocessing, forward pass, and postprocessing, use Auto Classes:
@@ -71,6 +69,19 @@ Or from the command line:
 ```bash
 stereo-matching predict --left left.png --right right.png --model raft-stereo
 ```
+
+Evaluate, fine-tune or process video with the same names:
+
+```python
+from stereo_matching import compare, pipeline, process_video
+
+compare(["raft-stereo", "igev-stereo"], "middlebury_2014")
+process_video(
+    pipeline(model="raft-stereo-realtime"), ("left.mp4", "right.mp4"), "out.mp4"
+)
+```
+
+See [training](docs/training.md) for `StereoTrainer`.
 
 ---
 
@@ -195,8 +206,9 @@ viz.point_cloud(
 )
 ```
 
-`open3d` is currently a core dependency and is imported only when its viewer
-backend is selected. See [docs/pipeline.md](docs/pipeline.md) for output details.
+The interactive viewer needs `pip install "stereo_matching[viz]"`. See
+[docs/viz.md](docs/viz.md) for disparity comparisons, error maps, anaglyphs and
+animations.
 
 </details>
 
@@ -222,11 +234,14 @@ The demo runs two stereo models on the same pair and shows disparity and 3D outp
 - [docs/pipeline.md](docs/pipeline.md) - `pipeline()`, `StereoOutput`, and processing details
 - [docs/export.md](docs/export.md) - two-input ONNX export and runtime inference
 - [docs/quantization.md](docs/quantization.md) - FP16, BF16, PyTorch INT8, and ONNX quantization
-- [docs/cli.md](docs/cli.md) - implemented commands and the reserved evaluation interface
+- [docs/cli.md](docs/cli.md) - command-line reference
 - [docs/dependencies.md](docs/dependencies.md) - runtime, development, and model-specific requirements
-- [docs/data.md](docs/data.md) - custom dataset integration; no bundled loaders yet
-- [docs/training.md](docs/training.md) - manual PyTorch training and current limitations
-- [docs/evaluation.md](docs/evaluation.md) - metrics and a custom evaluation loop
+- [docs/data.md](docs/data.md) - datasets and transforms
+- [docs/training.md](docs/training.md) - trainer, losses and limitations
+- [docs/evaluation.md](docs/evaluation.md) - metrics, comparison and latency
+- [docs/video.md](docs/video.md) - stereo video and webcams
+- [docs/viz.md](docs/viz.md) - figures and point clouds
+- [docs/pruning.md](docs/pruning.md) - weight pruning
 - [docs/adding_a_model.md](docs/adding_a_model.md) - registry and package structure
 - [docs/release_notes.md](docs/release_notes.md) - released and unreleased changes
 
@@ -235,12 +250,14 @@ The demo runs two stereo models on the same pair and shows disparity and 3D outp
 ```bash
 pip install -e ".[dev]"
 ruff check .
+ruff format --check .
+mypy src/stereo_matching
 pytest tests -m "not slow"
 python -m build
 twine check dist/*
 ```
 
-Mypy is currently advisory. Real pretrained-model inference runs in the weekly
+All of these gate CI. Real pretrained-model inference runs in the weekly
 slow workflow; see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ---

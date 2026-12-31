@@ -2,6 +2,40 @@
 
 ## Unreleased
 
+### Added
+
+- Stereo datasets (folder, KITTI 2015, Middlebury 2014), PFM reading and paired
+  transforms.
+- `evaluate`, `compare`, `profile_latency` and `StereoEvaluator`; the
+  `evaluate` CLI command now works.
+- `StereoTrainer`, `StereoTrainingArguments`, `SequenceLoss`,
+  `SmoothL1StereoLoss` and `DisparityLoss`.
+- Stereo video processing and the `video` CLI command.
+- Disparity comparison, error maps, anaglyphs, overlays and 3D animation.
+- Weight pruning.
+
+### Fixed
+
+- AANet checkpoints are found again (their filenames are hashed) and load.
+- `foundation-stereo-large` had the wrong hidden size and could not load.
+- `omegaconf`, needed by FoundationStereo checkpoints, is now installed.
+- FoundationStereo exposes its backbone for freezing.
+- Point clouds without colours no longer fail on NumPy 2.
+
+### Changed
+
+- **Breaking:** checkpoints that need unsafe unpickling are rejected unless
+  `trust_checkpoint=True` (CLI `--trust-checkpoint`). The published AANet and
+  FoundationStereo files are accepted by SHA-256.
+- **Breaking:** weights that do not match the model raise instead of loading
+  partially.
+- **Breaking:** `open3d` moved to the `viz` extra.
+- **Breaking:** `evaluate` no longer accepts `--batch-size`, and its default
+  split is `train`.
+- INT8 uses `torchao` (the `quantize` extra) on torch 2.11 and newer.
+- `torchvision>=0.24`.
+- CI gates on formatting, mypy and coverage, and publishing runs CI first.
+
 ## v0.2.0 - 2026-08-21
 
 ### Project quality

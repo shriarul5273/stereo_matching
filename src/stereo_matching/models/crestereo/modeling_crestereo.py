@@ -24,6 +24,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from ...loading import load_checkpoint, load_weights
 from ...modeling_utils import BaseStereoModel
 from .configuration_crestereo import CREStereoConfig, _CRESTEREO_VARIANT_MAP
 
@@ -41,11 +42,14 @@ except ImportError:
     try:
         autocast = torch.cuda.amp.autocast
     except AttributeError:
+
         class autocast:  # noqa: N801
             def __init__(self, enabled):
                 pass
+
             def __enter__(self):
                 pass
+
             def __exit__(self, *args):
                 pass
 
@@ -53,6 +57,7 @@ except ImportError:
 # ===========================================================================
 # Section 1: Utilities  (from nets/utils/utils.py)
 # ===========================================================================
+
 
 def bilinear_grid_sample(im, grid, align_corners=False):
     """Bilinear grid sample — manual implementation (avoids F.grid_sample).
@@ -93,7 +98,7 @@ def bilinear_grid_sample(im, grid, align_corners=False):
     wd = ((x - x0) * (y - y0)).unsqueeze(1)
 
     # Apply default for grid_sample function zero padding
-    im_padded = torch.nn.functional.pad(im, pad=[1, 1, 1, 1], mode='constant', value=0)
+    im_padded = torch.nn.functional.pad(im, pad=[1, 1, 1, 1], mode="constant", value=0)
     padded_h = h + 2
     padded_w = w + 2
     # save points positions after padding
@@ -101,13 +106,21 @@ def bilinear_grid_sample(im, grid, align_corners=False):
 
     # Clip coordinates to padded image size
     x0 = torch.where(x0 < 0, torch.tensor(0, device=im.device), x0)
-    x0 = torch.where(x0 > padded_w - 1, torch.tensor(padded_w - 1, device=im.device), x0)
+    x0 = torch.where(
+        x0 > padded_w - 1, torch.tensor(padded_w - 1, device=im.device), x0
+    )
     x1 = torch.where(x1 < 0, torch.tensor(0, device=im.device), x1)
-    x1 = torch.where(x1 > padded_w - 1, torch.tensor(padded_w - 1, device=im.device), x1)
+    x1 = torch.where(
+        x1 > padded_w - 1, torch.tensor(padded_w - 1, device=im.device), x1
+    )
     y0 = torch.where(y0 < 0, torch.tensor(0, device=im.device), y0)
-    y0 = torch.where(y0 > padded_h - 1, torch.tensor(padded_h - 1, device=im.device), y0)
+    y0 = torch.where(
+        y0 > padded_h - 1, torch.tensor(padded_h - 1, device=im.device), y0
+    )
     y1 = torch.where(y1 < 0, torch.tensor(0, device=im.device), y1)
-    y1 = torch.where(y1 > padded_h - 1, torch.tensor(padded_h - 1, device=im.device), y1)
+    y1 = torch.where(
+        y1 > padded_h - 1, torch.tensor(padded_h - 1, device=im.device), y1
+    )
 
     im_padded = im_padded.view(n, c, -1)
 
@@ -124,7 +137,7 @@ def bilinear_grid_sample(im, grid, align_corners=False):
     return (Ia * wa + Ib * wb + Ic * wc + Id * wd).reshape(n, c, gh, gw)
 
 
-def bilinear_sampler(img, coords, mode='bilinear', mask=False):
+def bilinear_sampler(img, coords, mode="bilinear", mask=False):
     """Wrapper for bilinear_grid_sample; uses pixel coordinates."""
     H, W = img.shape[-2:]
     xgrid, ygrid = coords.split([1, 1], dim=-1)
@@ -145,7 +158,7 @@ def coords_grid(batch, ht, wd, device):
     coords = torch.meshgrid(
         torch.arange(ht, device=device),
         torch.arange(wd, device=device),
-        indexing='ij',
+        indexing="ij",
     )
     coords = torch.stack(coords[::-1], dim=0).float()
     return coords[None].repeat(batch, 1, 1, 1)
@@ -160,28 +173,31 @@ def manual_pad(x, pady, padx):
 # Section 2: Feature Extractor  (from nets/extractor.py)
 # ===========================================================================
 
+
 class _CRE_ResidualBlock(nn.Module):
-    def __init__(self, in_planes, planes, norm_fn='group', stride=1):
+    def __init__(self, in_planes, planes, norm_fn="group", stride=1):
         super().__init__()
-        self.conv1 = nn.Conv2d(in_planes, planes, kernel_size=3, padding=1, stride=stride)
+        self.conv1 = nn.Conv2d(
+            in_planes, planes, kernel_size=3, padding=1, stride=stride
+        )
         self.conv2 = nn.Conv2d(planes, planes, kernel_size=3, padding=1)
         self.relu = nn.ReLU(inplace=True)
 
         num_groups = planes // 8
 
-        if norm_fn == 'group':
+        if norm_fn == "group":
             self.norm1 = nn.GroupNorm(num_groups=num_groups, num_channels=planes)
             self.norm2 = nn.GroupNorm(num_groups=num_groups, num_channels=planes)
             self.norm3 = nn.GroupNorm(num_groups=num_groups, num_channels=planes)
-        elif norm_fn == 'batch':
+        elif norm_fn == "batch":
             self.norm1 = nn.BatchNorm2d(planes)
             self.norm2 = nn.BatchNorm2d(planes)
             self.norm3 = nn.BatchNorm2d(planes)
-        elif norm_fn == 'instance':
+        elif norm_fn == "instance":
             self.norm1 = nn.InstanceNorm2d(planes, affine=False)
             self.norm2 = nn.InstanceNorm2d(planes, affine=False)
             self.norm3 = nn.InstanceNorm2d(planes, affine=False)
-        elif norm_fn == 'none':
+        elif norm_fn == "none":
             self.norm1 = nn.Sequential()
             self.norm2 = nn.Sequential()
             self.norm3 = nn.Sequential()
@@ -199,17 +215,17 @@ class _CRE_ResidualBlock(nn.Module):
 
 
 class _CRE_BasicEncoder(nn.Module):
-    def __init__(self, output_dim=128, norm_fn='batch', dropout=0.0):
+    def __init__(self, output_dim=128, norm_fn="batch", dropout=0.0):
         super().__init__()
         self.norm_fn = norm_fn
 
-        if self.norm_fn == 'group':
+        if self.norm_fn == "group":
             self.norm1 = nn.GroupNorm(num_groups=8, num_channels=64)
-        elif self.norm_fn == 'batch':
+        elif self.norm_fn == "batch":
             self.norm1 = nn.BatchNorm2d(64)
-        elif self.norm_fn == 'instance':
+        elif self.norm_fn == "instance":
             self.norm1 = nn.InstanceNorm2d(64, affine=False)
-        elif self.norm_fn == 'none':
+        elif self.norm_fn == "none":
             self.norm1 = nn.Sequential()
 
         self.conv1 = nn.Conv2d(3, 64, kernel_size=7, stride=2, padding=3)
@@ -228,7 +244,7 @@ class _CRE_BasicEncoder(nn.Module):
 
         for m in self.modules():
             if isinstance(m, nn.Conv2d):
-                nn.init.kaiming_normal_(m.weight, mode='fan_out', nonlinearity='relu')
+                nn.init.kaiming_normal_(m.weight, mode="fan_out", nonlinearity="relu")
             elif isinstance(m, (nn.BatchNorm2d, nn.InstanceNorm2d, nn.GroupNorm)):
                 if m.weight is not None:
                     nn.init.constant_(m.weight, 1)
@@ -267,6 +283,7 @@ class _CRE_BasicEncoder(nn.Module):
 # ===========================================================================
 # Section 3: Linear Attention  (from nets/attention/linear_attention.py)
 # ===========================================================================
+
 
 def _elu_feature_map(x):
     return torch.nn.functional.elu(x) + 1
@@ -307,7 +324,7 @@ class _FullAttention(nn.Module):
         QK = torch.einsum("nlhd,nshd->nlsh", queries, keys)
         if kv_mask is not None:
             QK.masked_fill_(
-                ~(q_mask[:, :, None, None] * kv_mask[:, None, :, None]), float('-inf')
+                ~(q_mask[:, :, None, None] * kv_mask[:, None, :, None]), float("-inf")
             )
 
         softmax_temp = 1.0 / queries.size(3) ** 0.5
@@ -323,8 +340,9 @@ class _FullAttention(nn.Module):
 # Section 4: Transformer  (from nets/attention/transformer.py)
 # ===========================================================================
 
+
 class _LoFTREncoderLayer(nn.Module):
-    def __init__(self, d_model, nhead, attention='linear'):
+    def __init__(self, d_model, nhead, attention="linear"):
         super().__init__()
         self.dim = d_model // nhead
         self.nhead = nhead
@@ -332,7 +350,9 @@ class _LoFTREncoderLayer(nn.Module):
         self.q_proj = nn.Linear(d_model, d_model, bias=False)
         self.k_proj = nn.Linear(d_model, d_model, bias=False)
         self.v_proj = nn.Linear(d_model, d_model, bias=False)
-        self.attention = _LinearAttention() if attention == 'linear' else _FullAttention()
+        self.attention = (
+            _LinearAttention() if attention == "linear" else _FullAttention()
+        )
         self.merge = nn.Linear(d_model, d_model, bias=False)
 
         self.mlp = nn.Sequential(
@@ -349,7 +369,7 @@ class _LoFTREncoderLayer(nn.Module):
         query, key, value = x, source, source
 
         query = self.q_proj(query).view(bs, -1, self.nhead, self.dim)
-        key   = self.k_proj(key).view(bs, -1, self.nhead, self.dim)
+        key = self.k_proj(key).view(bs, -1, self.nhead, self.dim)
         value = self.v_proj(value).view(bs, -1, self.nhead, self.dim)
         message = self.attention(query, key, value, q_mask=x_mask, kv_mask=source_mask)
         message = self.merge(message.view(bs, -1, self.nhead * self.dim))
@@ -382,10 +402,10 @@ class _LocalFeatureTransformer(nn.Module):
         assert self.d_model == feat0.size(2)
 
         for layer, name in zip(self.layers, self.layer_names):
-            if name == 'self':
+            if name == "self":
                 feat0 = layer(feat0, feat0, mask0, mask0)
                 feat1 = layer(feat1, feat1, mask1, mask1)
-            elif name == 'cross':
+            elif name == "cross":
                 feat0 = layer(feat0, feat1, mask0, mask1)
                 feat1 = layer(feat1, feat0, mask1, mask0)
             else:
@@ -397,6 +417,7 @@ class _LocalFeatureTransformer(nn.Module):
 # ===========================================================================
 # Section 5: Position Encoding  (from nets/attention/position_encoding.py)
 # ===========================================================================
+
 
 class _PositionEncodingSine(nn.Module):
     """Sinusoidal 2-D position encoding."""
@@ -422,15 +443,16 @@ class _PositionEncodingSine(nn.Module):
         pe[2::4, :, :] = torch.sin(y_position * div_term)
         pe[3::4, :, :] = torch.cos(y_position * div_term)
 
-        self.register_buffer('pe', pe.unsqueeze(0), persistent=False)  # (1, C, H, W)
+        self.register_buffer("pe", pe.unsqueeze(0), persistent=False)  # (1, C, H, W)
 
     def forward(self, x):
-        return x + self.pe[:, :, :x.size(2), :x.size(3)].to(x.device)
+        return x + self.pe[:, :, : x.size(2), : x.size(3)].to(x.device)
 
 
 # ===========================================================================
 # Section 6: Adaptive Group Correlation Layer  (from nets/corr.py)
 # ===========================================================================
+
 
 class AGCL:
     """Adaptive Group Correlation Layer (AGCL)."""
@@ -463,7 +485,7 @@ class AGCL:
         corr_list = []
         for h in range(0, pady * 2 + 1, di_y):
             for w in range(0, padx * 2 + 1, di_x):
-                right_crop = right_pad[:, :, h:h + H, w:w + W]
+                right_crop = right_pad[:, :, h : h + H, w : w + W]
                 assert right_crop.shape == left_feature.shape
                 corr = torch.mean(left_feature * right_crop, dim=1, keepdim=True)
                 corr_list.append(corr)
@@ -477,27 +499,31 @@ class AGCL:
         right_feature = bilinear_sampler(right_feature, coords)
 
         if small_patch:
-            psize_list  = [(3, 3), (3, 3), (3, 3), (3, 3)]
+            psize_list = [(3, 3), (3, 3), (3, 3), (3, 3)]
             dilate_list = [(1, 1), (1, 1), (1, 1), (1, 1)]
         else:
-            psize_list  = [(1, 9), (1, 9), (1, 9), (1, 9)]
+            psize_list = [(1, 9), (1, 9), (1, 9), (1, 9)]
             dilate_list = [(1, 1), (1, 1), (1, 1), (1, 1)]
 
-        lefts  = torch.split(left_feature,  left_feature.shape[1]  // 4, dim=1)
+        lefts = torch.split(left_feature, left_feature.shape[1] // 4, dim=1)
         rights = torch.split(right_feature, right_feature.shape[1] // 4, dim=1)
 
         corrs = []
         for i in range(len(psize_list)):
-            corr = self.get_correlation(lefts[i], rights[i], psize_list[i], dilate_list[i])
+            corr = self.get_correlation(
+                lefts[i], rights[i], psize_list[i], dilate_list[i]
+            )
             corrs.append(corr)
 
         return torch.cat(corrs, dim=1)
 
-    def corr_att_offset(self, left_feature, right_feature, flow, extra_offset, small_patch):
+    def corr_att_offset(
+        self, left_feature, right_feature, flow, extra_offset, small_patch
+    ):
         N, C, H, W = left_feature.shape
 
         if self.att is not None:
-            left_feature  = left_feature.permute(0, 2, 3, 1).reshape(N, H * W, C)
+            left_feature = left_feature.permute(0, 2, 3, 1).reshape(N, H * W, C)
             right_feature = right_feature.permute(0, 2, 3, 1).reshape(N, H * W, C)
             left_feature, right_feature = self.att(left_feature, right_feature)
             left_feature, right_feature = [
@@ -505,20 +531,22 @@ class AGCL:
                 for x in [left_feature, right_feature]
             ]
 
-        lefts  = torch.split(left_feature,  left_feature.shape[1]  // 4, dim=1)
+        lefts = torch.split(left_feature, left_feature.shape[1] // 4, dim=1)
         rights = torch.split(right_feature, right_feature.shape[1] // 4, dim=1)
 
         C = C // 4
 
         if small_patch:
-            psize_list  = [(3, 3), (3, 3), (3, 3), (3, 3)]
+            psize_list = [(3, 3), (3, 3), (3, 3), (3, 3)]
             dilate_list = [(1, 1), (1, 1), (1, 1), (1, 1)]
         else:
-            psize_list  = [(1, 9), (1, 9), (1, 9), (1, 9)]
+            psize_list = [(1, 9), (1, 9), (1, 9), (1, 9)]
             dilate_list = [(1, 1), (1, 1), (1, 1), (1, 1)]
 
         search_num = 9
-        extra_offset = extra_offset.reshape(N, search_num, 2, H, W).permute(0, 1, 3, 4, 2)
+        extra_offset = extra_offset.reshape(N, search_num, 2, H, W).permute(
+            0, 1, 3, 4, 2
+        )
 
         corrs = []
         for i in range(len(psize_list)):
@@ -533,7 +561,7 @@ class AGCL:
             x_grid, y_grid = torch.meshgrid(
                 torch.arange(-rx, rx + 1, dilatex, device=self.fmap1.device),
                 torch.arange(-ry, ry + 1, dilatey, device=self.fmap1.device),
-                indexing='xy',
+                indexing="xy",
             )
 
             offsets = torch.stack((x_grid, y_grid))
@@ -543,14 +571,14 @@ class AGCL:
             offsets = offsets.repeat_interleave(N, dim=0)
             offsets = offsets + extra_offset
 
-            coords = self.coords + flow           # [N, 2, H, W]
+            coords = self.coords + flow  # [N, 2, H, W]
             coords = coords.permute(0, 2, 3, 1)  # [N, H, W, 2]
             coords = torch.unsqueeze(coords, 1) + offsets
             coords = coords.reshape(N, -1, W, 2)  # [N, search_num*H, W, 2]
 
-            right_f = bilinear_sampler(right_f, coords)          # [N, C, search_num*H, W]
-            right_f = right_f.reshape(N, C, -1, H, W)            # [N, C, search_num, H, W]
-            left_f  = left_f.unsqueeze(2).repeat_interleave(right_f.shape[2], dim=2)
+            right_f = bilinear_sampler(right_f, coords)  # [N, C, search_num*H, W]
+            right_f = right_f.reshape(N, C, -1, H, W)  # [N, C, search_num, H, W]
+            left_f = left_f.unsqueeze(2).repeat_interleave(right_f.shape[2], dim=2)
 
             corr = torch.mean(left_f * right_f, dim=1)
             corrs.append(corr)
@@ -561,6 +589,7 @@ class AGCL:
 # ===========================================================================
 # Section 7: Update Block  (from nets/update.py)
 # ===========================================================================
+
 
 class _CRE_FlowHead(nn.Module):
     def __init__(self, input_dim=128, hidden_dim=256):
@@ -576,13 +605,25 @@ class _CRE_FlowHead(nn.Module):
 class _CRE_SepConvGRU(nn.Module):
     def __init__(self, hidden_dim=128, input_dim=192 + 128):
         super().__init__()
-        self.convz1 = nn.Conv2d(hidden_dim + input_dim, hidden_dim, (1, 5), padding=(0, 2))
-        self.convr1 = nn.Conv2d(hidden_dim + input_dim, hidden_dim, (1, 5), padding=(0, 2))
-        self.convq1 = nn.Conv2d(hidden_dim + input_dim, hidden_dim, (1, 5), padding=(0, 2))
+        self.convz1 = nn.Conv2d(
+            hidden_dim + input_dim, hidden_dim, (1, 5), padding=(0, 2)
+        )
+        self.convr1 = nn.Conv2d(
+            hidden_dim + input_dim, hidden_dim, (1, 5), padding=(0, 2)
+        )
+        self.convq1 = nn.Conv2d(
+            hidden_dim + input_dim, hidden_dim, (1, 5), padding=(0, 2)
+        )
 
-        self.convz2 = nn.Conv2d(hidden_dim + input_dim, hidden_dim, (5, 1), padding=(2, 0))
-        self.convr2 = nn.Conv2d(hidden_dim + input_dim, hidden_dim, (5, 1), padding=(2, 0))
-        self.convq2 = nn.Conv2d(hidden_dim + input_dim, hidden_dim, (5, 1), padding=(2, 0))
+        self.convz2 = nn.Conv2d(
+            hidden_dim + input_dim, hidden_dim, (5, 1), padding=(2, 0)
+        )
+        self.convr2 = nn.Conv2d(
+            hidden_dim + input_dim, hidden_dim, (5, 1), padding=(2, 0)
+        )
+        self.convq2 = nn.Conv2d(
+            hidden_dim + input_dim, hidden_dim, (5, 1), padding=(2, 0)
+        )
 
     def forward(self, h, x):
         hx = torch.cat([h, x], dim=1)
@@ -607,7 +648,7 @@ class _CRE_BasicMotionEncoder(nn.Module):
         self.convc2 = nn.Conv2d(256, 192, 3, padding=1)
         self.convf1 = nn.Conv2d(2, 128, 7, padding=3)
         self.convf2 = nn.Conv2d(128, 64, 3, padding=1)
-        self.conv   = nn.Conv2d(64 + 192, 128 - 2, 3, padding=1)
+        self.conv = nn.Conv2d(64 + 192, 128 - 2, 3, padding=1)
 
     def forward(self, flow, corr):
         cor = F.relu(self.convc1(corr))
@@ -622,13 +663,13 @@ class _CRE_BasicMotionEncoder(nn.Module):
 class _CRE_BasicUpdateBlock(nn.Module):
     def __init__(self, hidden_dim, cor_planes, mask_size=8):
         super().__init__()
-        self.encoder   = _CRE_BasicMotionEncoder(cor_planes)
-        self.gru       = _CRE_SepConvGRU(hidden_dim=hidden_dim, input_dim=128 + hidden_dim)
+        self.encoder = _CRE_BasicMotionEncoder(cor_planes)
+        self.gru = _CRE_SepConvGRU(hidden_dim=hidden_dim, input_dim=128 + hidden_dim)
         self.flow_head = _CRE_FlowHead(hidden_dim, hidden_dim=256)
         self.mask = nn.Sequential(
             nn.Conv2d(128, 256, 3, padding=1),
             nn.ReLU(inplace=True),
-            nn.Conv2d(256, mask_size ** 2 * 9, 1, padding=0),
+            nn.Conv2d(256, mask_size**2 * 9, 1, padding=0),
         )
 
     def forward(self, net, inp, corr, flow, upsample=True):
@@ -644,6 +685,7 @@ class _CRE_BasicUpdateBlock(nn.Module):
 # Section 8: _CREStereoNet  (original CREStereo class, renamed)
 # ===========================================================================
 
+
 class _CREStereoNet(nn.Module):
     """Internal CREStereo network (renamed from CREStereo).
 
@@ -654,15 +696,17 @@ class _CREStereoNet(nn.Module):
     def __init__(self, max_disp=192, mixed_precision=False, test_mode=False):
         super().__init__()
 
-        self.max_flow        = max_disp
+        self.max_flow = max_disp
         self.mixed_precision = mixed_precision
-        self.test_mode       = test_mode
+        self.test_mode = test_mode
 
-        self.hidden_dim  = 128
+        self.hidden_dim = 128
         self.context_dim = 128
-        self.dropout     = 0
+        self.dropout = 0
 
-        self.fnet = _CRE_BasicEncoder(output_dim=256, norm_fn='instance', dropout=self.dropout)
+        self.fnet = _CRE_BasicEncoder(
+            output_dim=256, norm_fn="instance", dropout=self.dropout
+        )
         self.update_block = _CRE_BasicUpdateBlock(
             hidden_dim=self.hidden_dim, cor_planes=4 * 9, mask_size=4
         )
@@ -674,11 +718,15 @@ class _CREStereoNet(nn.Module):
             d_model=256, nhead=8, layer_names=["cross"] * 1, attention="linear"
         )
 
-        self.search_num     = 9
-        self.conv_offset_16 = nn.Conv2d(256, self.search_num * 2, kernel_size=3, stride=1, padding=1)
-        self.conv_offset_8  = nn.Conv2d(256, self.search_num * 2, kernel_size=3, stride=1, padding=1)
+        self.search_num = 9
+        self.conv_offset_16 = nn.Conv2d(
+            256, self.search_num * 2, kernel_size=3, stride=1, padding=1
+        )
+        self.conv_offset_8 = nn.Conv2d(
+            256, self.search_num * 2, kernel_size=3, stride=1, padding=1
+        )
         self.range_16 = 1
-        self.range_8  = 1
+        self.range_8 = 1
 
     def freeze_bn(self):
         for m in self.modules():
@@ -701,7 +749,9 @@ class _CREStereoNet(nn.Module):
         _y = torch.zeros([N, 1, H, W], dtype=torch.float32)
         return torch.cat((_x, _y), dim=1).to(fmap.device)
 
-    def forward(self, image1, image2, flow_init=None, iters=10, upsample=True, test_mode=False):
+    def forward(
+        self, image1, image2, flow_init=None, iters=10, upsample=True, test_mode=False
+    ):
         image1 = 2 * (image1 / 255.0) - 1.0
         image2 = 2 * (image2 / 255.0) - 1.0
         image1 = image1.contiguous()
@@ -754,13 +804,15 @@ class _CREStereoNet(nn.Module):
 
             fmap1_dw16, fmap2_dw16 = self.self_att_fn(fmap1_dw16, fmap2_dw16)
             fmap1_dw16, fmap2_dw16 = [
-                x.reshape(x.shape[0], image1.shape[2] // 16, -1, x.shape[2]).permute(0, 3, 1, 2)
+                x.reshape(x.shape[0], image1.shape[2] // 16, -1, x.shape[2]).permute(
+                    0, 3, 1, 2
+                )
                 for x in [fmap1_dw16, fmap2_dw16]
             ]
 
-        corr_fn           = AGCL(fmap1,      fmap2)
-        corr_fn_dw8       = AGCL(fmap1_dw8,  fmap2_dw8)
-        corr_fn_att_dw16  = AGCL(fmap1_dw16, fmap2_dw16, att=self.cross_att_fn)
+        corr_fn = AGCL(fmap1, fmap2)
+        corr_fn_dw8 = AGCL(fmap1_dw8, fmap2_dw8)
+        corr_fn_att_dw16 = AGCL(fmap1_dw16, fmap2_dw16, att=self.cross_att_fn)
 
         predictions = []
         flow = None
@@ -779,9 +831,11 @@ class _CREStereoNet(nn.Module):
 
             # RUM: 1/16
             for itr in range(iters // 2):
-                small_patch = (itr % 2 != 0)
+                small_patch = itr % 2 != 0
                 flow_dw16 = flow_dw16.detach()
-                out_corrs = corr_fn_att_dw16(flow_dw16, offset_dw16, small_patch=small_patch)
+                out_corrs = corr_fn_att_dw16(
+                    flow_dw16, offset_dw16, small_patch=small_patch
+                )
 
                 with autocast(enabled=self.mixed_precision):
                     net_dw16, up_mask, delta_flow = self.update_block(
@@ -808,7 +862,7 @@ class _CREStereoNet(nn.Module):
 
             # RUM: 1/8
             for itr in range(iters // 2):
-                small_patch = (itr % 2 != 0)
+                small_patch = itr % 2 != 0
                 flow_dw8 = flow_dw8.detach()
                 out_corrs = corr_fn_dw8(flow_dw8, offset_dw8, small_patch=small_patch)
 
@@ -837,7 +891,7 @@ class _CREStereoNet(nn.Module):
 
         # RUM: 1/4
         for itr in range(iters):
-            small_patch = (itr % 2 != 0)
+            small_patch = itr % 2 != 0
             flow = flow.detach()
             out_corrs = corr_fn(flow, None, small_patch=small_patch, iter_mode=True)
 
@@ -857,6 +911,7 @@ class _CREStereoNet(nn.Module):
 # ===========================================================================
 # Section 9: CREStereoModel — Public wrapper (BaseStereoModel subclass)
 # ===========================================================================
+
 
 class CREStereoModel(BaseStereoModel):
     """CREStereo stereo matching model.
@@ -890,9 +945,13 @@ class CREStereoModel(BaseStereoModel):
             Training mode:  List[Tensor(B, H, W)] — one per recurrent iteration.
         """
         # Denormalize [0,1] ImageNet-norm → [0,255] for _CREStereoNet
-        mean = torch.tensor(self.config.mean, device=left.device, dtype=left.dtype).view(1, 3, 1, 1)
-        std  = torch.tensor(self.config.std,  device=left.device, dtype=left.dtype).view(1, 3, 1, 1)
-        left_255  = (left  * std + mean) * 255.0
+        mean = torch.tensor(
+            self.config.mean, device=left.device, dtype=left.dtype
+        ).view(1, 3, 1, 1)
+        std = torch.tensor(self.config.std, device=left.device, dtype=left.dtype).view(
+            1, 3, 1, 1
+        )
+        left_255 = (left * std + mean) * 255.0
         right_255 = (right * std + mean) * 255.0
 
         # _CREStereoNet always returns a list of predictions (self.test_mode is False
@@ -930,6 +989,8 @@ class CREStereoModel(BaseStereoModel):
         """
         import os
 
+        trust_checkpoint = kwargs.pop("trust_checkpoint", False)
+
         # 1. Resolve variant → config
         if model_id in _CRESTEREO_VARIANT_MAP:
             config = CREStereoConfig.from_variant(model_id)
@@ -948,6 +1009,7 @@ class CREStereoModel(BaseStereoModel):
         if checkpoint_path is None:
             try:
                 from huggingface_hub import hf_hub_download
+
                 checkpoint_path = hf_hub_download(
                     repo_id=config.hub_repo_id,
                     filename=config.checkpoint_filename,
@@ -963,13 +1025,7 @@ class CREStereoModel(BaseStereoModel):
         model = cls(config)
 
         # 4. Load state dict
-        try:
-            state_dict = torch.load(checkpoint_path, map_location=device, weights_only=True)
-        except Exception:
-            logger.warning(
-                "weights_only=True failed; retrying with weights_only=False (legacy checkpoint)."
-            )
-            state_dict = torch.load(checkpoint_path, map_location=device, weights_only=False)
+        state_dict = load_checkpoint(checkpoint_path, device, trust_checkpoint)
 
         # Unwrap nested dicts
         if isinstance(state_dict, dict) and len(state_dict) == 1:
@@ -981,19 +1037,13 @@ class CREStereoModel(BaseStereoModel):
         #    prefix with "net." to match self.net = _CREStereoNet(...)
         new_state_dict = {}
         for k, v in state_dict.items():
-            new_key = k[len("module."):] if k.startswith("module.") else k
+            new_key = k[len("module.") :] if k.startswith("module.") else k
             new_state_dict[f"net.{new_key}"] = v
 
         # 6. Load
-        try:
-            model.load_state_dict(new_state_dict, strict=True)
-        except RuntimeError as exc:
-            logger.warning(f"strict=True load failed: {exc}\nRetrying with strict=False.")
-            incompatible = model.load_state_dict(new_state_dict, strict=False)
-            if incompatible.missing_keys:
-                logger.warning(f"Missing keys: {incompatible.missing_keys}")
-            if incompatible.unexpected_keys:
-                logger.warning(f"Unexpected keys: {incompatible.unexpected_keys}")
+        load_weights(model, new_state_dict)
 
-        logger.info(f"Loaded CREStereoModel ({config.variant}) from '{checkpoint_path}'")
+        logger.info(
+            f"Loaded CREStereoModel ({config.variant}) from '{checkpoint_path}'"
+        )
         return model

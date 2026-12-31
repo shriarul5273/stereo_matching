@@ -16,13 +16,13 @@ _UNIMATCH_VARIANT_MAP = {
 
 _UNIMATCH_CHECKPOINT_URLS = {
     "mixdata": "https://s3.eu-central-1.amazonaws.com/avg-projects/unimatch/pretrained/"
-               "gmstereo-scale2-regrefine3-resumeflowthings-mixdata-train320x640-ft640x960-e4e291fd.pth",
+    "gmstereo-scale2-regrefine3-resumeflowthings-mixdata-train320x640-ft640x960-e4e291fd.pth",
     "sceneflow": "https://s3.eu-central-1.amazonaws.com/avg-projects/unimatch/pretrained/"
-                 "gmstereo-scale2-regrefine3-resumeflowthings-sceneflow-f724fee6.pth",
+    "gmstereo-scale2-regrefine3-resumeflowthings-sceneflow-f724fee6.pth",
     "kitti15": "https://s3.eu-central-1.amazonaws.com/avg-projects/unimatch/pretrained/"
-               "gmstereo-scale2-regrefine3-resumeflowthings-kitti15-04487ebf.pth",
+    "gmstereo-scale2-regrefine3-resumeflowthings-kitti15-04487ebf.pth",
     "middlebury": "https://s3.eu-central-1.amazonaws.com/avg-projects/unimatch/pretrained/"
-                  "gmstereo-scale2-regrefine3-resumeflowthings-middleburyfthighres-a82bec03.pth",
+    "gmstereo-scale2-regrefine3-resumeflowthings-middleburyfthighres-a82bec03.pth",
 }
 
 _UNIMATCH_CHECKPOINT_FILES = {
@@ -69,9 +69,15 @@ class UniMatchConfig(BaseStereoConfig):
         self.num_head = num_head
         self.ffn_dim_expansion = ffn_dim_expansion
         self.num_transformer_layers = num_transformer_layers
-        self.attn_splits_list = attn_splits_list if attn_splits_list is not None else [2, 8]
-        self.corr_radius_list = corr_radius_list if corr_radius_list is not None else [-1, 4]
-        self.prop_radius_list = prop_radius_list if prop_radius_list is not None else [-1, 1]
+        self.attn_splits_list = (
+            attn_splits_list if attn_splits_list is not None else [2, 8]
+        )
+        self.corr_radius_list = (
+            corr_radius_list if corr_radius_list is not None else [-1, 4]
+        )
+        self.prop_radius_list = (
+            prop_radius_list if prop_radius_list is not None else [-1, 1]
+        )
         self.num_reg_refine = num_reg_refine
         self.padding_factor = padding_factor
 

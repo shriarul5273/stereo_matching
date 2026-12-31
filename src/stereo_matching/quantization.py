@@ -27,6 +27,32 @@ _CAST_DTYPES = {
 _ONNX_WEIGHT_TYPES = {"int8", "uint8"}
 
 
+def _dynamic_int8(model: nn.Module) -> nn.Module:
+    """Dynamically quantize the linear layers of a CPU model.
+
+    ``torch.ao.quantization`` is deprecated in favour of torchao, but torchao
+    needs torch 2.11: on older torch it can run without quantizing anything, so
+    the built-in implementation is used there.
+    """
+    major, minor = (int(part) for part in torch.__version__.split(".")[:2])
+    if (major, minor) < (2, 11):
+        from torch.ao.quantization import quantize_dynamic
+
+        return quantize_dynamic(model, {nn.Linear}, dtype=torch.qint8)
+
+    try:
+        from torchao.quantization import (
+            Int8DynamicActivationInt8WeightConfig,
+            quantize_,
+        )
+    except ImportError as exc:
+        raise ImportError(
+            'INT8 quantization requires torchao: pip install "stereo_matching[quantize]"'
+        ) from exc
+    quantize_(model, Int8DynamicActivationInt8WeightConfig())
+    return model
+
+
 def quantize_model(model: nn.Module, dtype: str = "fp16") -> nn.Module:
     """Cast or dynamically quantize a PyTorch stereo model.
 
@@ -44,14 +70,9 @@ def quantize_model(model: nn.Module, dtype: str = "fp16") -> nn.Module:
 
     if normalized == "int8":
         cpu_model = copy.deepcopy(model).to("cpu")
-        try:
-            from torch.ao.quantization import quantize_dynamic
-        except ImportError:
-            quantize_dynamic = torch.quantization.quantize_dynamic
-
-        result = quantize_dynamic(cpu_model, {nn.Linear}, dtype=torch.qint8)
-        setattr(result, "_stereo_precision", "int8_dynamic")
-        return result
+        cpu_model = _dynamic_int8(cpu_model)
+        setattr(cpu_model, "_stereo_precision", "int8_dynamic")
+        return cpu_model
 
     raise ValueError(
         f"Unknown dtype {dtype!r}. Available: fp16, bf16, int8 "
@@ -124,7 +145,10 @@ def _ort_random_inputs(session) -> dict[str, Any]:
     inputs: dict[str, Any] = {}
     rng = np.random.default_rng(0)
     for metadata in session.get_inputs():
-        shape = [dimension if isinstance(dimension, int) else 1 for dimension in metadata.shape]
+        shape = [
+            dimension if isinstance(dimension, int) else 1
+            for dimension in metadata.shape
+        ]
         if metadata.type == "tensor(float16)":
             dtype = np.float16
         elif metadata.type == "tensor(float)":
@@ -181,6 +205,4 @@ def _verify_onnx_quantization(
             ),
         )
 
-    logger.info(
-        "ONNX quantization verified within atol=%s and rtol=%s", atol, rtol
-    )
+    logger.info("ONNX quantization verified within atol=%s and rtol=%s", atol, rtol)

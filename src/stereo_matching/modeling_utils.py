@@ -6,7 +6,7 @@ Subclasses implement forward() with their specific network architecture.
 """
 
 import logging
-from typing import Any, List, Optional
+from typing import Any, List, Optional, Union, cast
 
 import torch
 import torch.nn as nn
@@ -37,7 +37,9 @@ class BaseStereoModel(nn.Module):
         super().__init__()
         self.config = config
 
-    def forward(self, left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
+    def forward(
+        self, left: torch.Tensor, right: torch.Tensor
+    ) -> Union[torch.Tensor, List[torch.Tensor]]:
         """Run the forward pass.
 
         Args:
@@ -101,7 +103,9 @@ class BaseStereoModel(nn.Module):
             f"{cls.__name__} must implement _load_pretrained_weights()"
         )
 
-    def predict(self, left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
+    def predict(
+        self, left: torch.Tensor, right: torch.Tensor
+    ) -> Union[torch.Tensor, List[torch.Tensor]]:
         """Run inference, suppressing gradients only when not training.
 
         Args:
@@ -188,8 +192,14 @@ class BaseStereoModel(nn.Module):
         backbone = self._backbone_module()
         backbone_ids = {id(p) for p in backbone.parameters()} if backbone else set()
 
-        other_params = [p for p in self.parameters() if id(p) not in backbone_ids and p.requires_grad]
-        backbone_params = [p for p in self.parameters() if id(p) in backbone_ids and p.requires_grad]
+        other_params = [
+            p
+            for p in self.parameters()
+            if id(p) not in backbone_ids and p.requires_grad
+        ]
+        backbone_params = [
+            p for p in self.parameters() if id(p) in backbone_ids and p.requires_grad
+        ]
 
         return [
             {"params": other_params, "lr_scale": 1.0},
@@ -215,7 +225,7 @@ class BaseStereoModel(nn.Module):
                 f"{self.__class__.__name__} backbone has no .blocks attribute. "
                 "Override unfreeze_top_k_backbone_layers() for this model."
             )
-        all_blocks = list(backbone.blocks)
+        all_blocks = list(cast(nn.ModuleList, backbone.blocks))
         for block in all_blocks[-k:]:
             for param in block.parameters():
                 param.requires_grad = True

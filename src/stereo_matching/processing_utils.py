@@ -84,10 +84,14 @@ class StereoProcessor:
 
         left_tensor, (new_h, new_w) = self._transform(left_np)
         # Resize right to the same target dimensions as left
-        right_resized = cv2.resize(right_np, (new_w, new_h), interpolation=cv2.INTER_CUBIC)
+        right_resized = cv2.resize(
+            right_np, (new_w, new_h), interpolation=cv2.INTER_CUBIC
+        )
         right_np_f = right_resized.astype(np.float32) / 255.0
         right_np_f = (right_np_f - np.array(self.mean)) / np.array(self.std)
-        right_tensor = torch.from_numpy(right_np_f.transpose(2, 0, 1)).unsqueeze(0).float()
+        right_tensor = (
+            torch.from_numpy(right_np_f.transpose(2, 0, 1)).unsqueeze(0).float()
+        )
 
         return {
             "left_values": left_tensor,
@@ -204,6 +208,7 @@ class StereoProcessor:
     def _load_from_url(url: str) -> np.ndarray:
         """Load image from a URL."""
         import urllib.request
+
         with urllib.request.urlopen(url) as response:
             data = response.read()
         img = Image.open(io.BytesIO(data)).convert("RGB")

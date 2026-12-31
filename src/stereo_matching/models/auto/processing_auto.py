@@ -40,7 +40,9 @@ class AutoProcessor:
         if config is None:
             resolved_model_id = model_id
             if os.path.isfile(model_id) or os.path.isdir(model_id):
-                resolved_model_id = kwargs.pop("variant", None) or kwargs.pop("model_type", None)
+                resolved_model_id = kwargs.pop("variant", None) or kwargs.pop(
+                    "model_type", None
+                )
                 if resolved_model_id is None:
                     raise ValueError(
                         f"Cannot infer processor config from local checkpoint path '{model_id}'. "
@@ -59,4 +61,5 @@ class AutoProcessor:
                 config = config_cls()
 
         from ...processing_utils import StereoProcessor
+
         return StereoProcessor.from_config(config)

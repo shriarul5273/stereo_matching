@@ -20,6 +20,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from ...loading import load_checkpoint, load_weights
 from ...modeling_utils import BaseStereoModel
 from .configuration_raft_stereo import (
     RaftStereoConfig,
@@ -40,11 +41,14 @@ except ImportError:
     try:
         autocast = torch.cuda.amp.autocast
     except AttributeError:
+
         class autocast:  # noqa: N801
             def __init__(self, enabled):
                 pass
+
             def __enter__(self):
                 pass
+
             def __exit__(self, *args):
                 pass
 
@@ -52,6 +56,7 @@ except ImportError:
 # ===========================================================================
 # Section 1: Utilities  (from core/utils/utils.py)
 # ===========================================================================
+
 
 class InputPadder:
     """Pads images such that dimensions are divisible by ``divis_by``."""
@@ -61,7 +66,12 @@ class InputPadder:
         pad_ht = (((self.ht // divis_by) + 1) * divis_by - self.ht) % divis_by
         pad_wd = (((self.wd // divis_by) + 1) * divis_by - self.wd) % divis_by
         if mode == "sintel":
-            self._pad = [pad_wd // 2, pad_wd - pad_wd // 2, pad_ht // 2, pad_ht - pad_ht // 2]
+            self._pad = [
+                pad_wd // 2,
+                pad_wd - pad_wd // 2,
+                pad_ht // 2,
+                pad_ht - pad_ht // 2,
+            ]
         else:
             self._pad = [pad_wd // 2, pad_wd - pad_wd // 2, 0, pad_ht]
 
@@ -73,7 +83,7 @@ class InputPadder:
         assert x.ndim == 4
         ht, wd = x.shape[-2:]
         c = [self._pad[2], ht - self._pad[3], self._pad[0], wd - self._pad[1]]
-        return x[..., c[0]:c[1], c[2]:c[3]]
+        return x[..., c[0] : c[1], c[2] : c[3]]
 
 
 def forward_interpolate(flow):
@@ -134,7 +144,7 @@ def gauss_blur(input, N=5, std=1):
         torch.arange(N).float() - N // 2,
         indexing="ij",
     )
-    unnormalized_gaussian = torch.exp(-(x.pow(2) + y.pow(2)) / (2 * std ** 2))
+    unnormalized_gaussian = torch.exp(-(x.pow(2) + y.pow(2)) / (2 * std**2))
     weights = unnormalized_gaussian / unnormalized_gaussian.sum().clamp(min=1e-4)
     weights = weights.view(1, 1, N, N).to(input)
     output = F.conv2d(input.reshape(B * D, 1, H, W), weights, padding=N // 2)
@@ -145,10 +155,13 @@ def gauss_blur(input, N=5, std=1):
 # Section 2: Feature / Context Encoder  (from core/extractor.py)
 # ===========================================================================
 
+
 class ResidualBlock(nn.Module):
     def __init__(self, in_planes, planes, norm_fn="group", stride=1):
         super(ResidualBlock, self).__init__()
-        self.conv1 = nn.Conv2d(in_planes, planes, kernel_size=3, padding=1, stride=stride)
+        self.conv1 = nn.Conv2d(
+            in_planes, planes, kernel_size=3, padding=1, stride=stride
+        )
         self.conv2 = nn.Conv2d(planes, planes, kernel_size=3, padding=1)
         self.relu = nn.ReLU(inplace=True)
         num_groups = planes // 8
@@ -194,7 +207,9 @@ class BottleneckBlock(nn.Module):
     def __init__(self, in_planes, planes, norm_fn="group", stride=1):
         super(BottleneckBlock, self).__init__()
         self.conv1 = nn.Conv2d(in_planes, planes // 4, kernel_size=1, padding=0)
-        self.conv2 = nn.Conv2d(planes // 4, planes // 4, kernel_size=3, padding=1, stride=stride)
+        self.conv2 = nn.Conv2d(
+            planes // 4, planes // 4, kernel_size=3, padding=1, stride=stride
+        )
         self.conv3 = nn.Conv2d(planes // 4, planes, kernel_size=1, padding=0)
         self.relu = nn.ReLU(inplace=True)
         num_groups = planes // 8
@@ -256,7 +271,9 @@ class BasicEncoder(nn.Module):
         elif self.norm_fn == "none":
             self.norm1 = nn.Sequential()
 
-        self.conv1 = nn.Conv2d(3, 64, kernel_size=7, stride=1 + (downsample > 2), padding=3)
+        self.conv1 = nn.Conv2d(
+            3, 64, kernel_size=7, stride=1 + (downsample > 2), padding=3
+        )
         self.relu1 = nn.ReLU(inplace=True)
 
         self.in_planes = 64
@@ -320,7 +337,9 @@ class MultiBasicEncoder(nn.Module):
         elif self.norm_fn == "none":
             self.norm1 = nn.Sequential()
 
-        self.conv1 = nn.Conv2d(3, 64, kernel_size=7, stride=1 + (downsample > 2), padding=3)
+        self.conv1 = nn.Conv2d(
+            3, 64, kernel_size=7, stride=1 + (downsample > 2), padding=3
+        )
         self.relu1 = nn.ReLU(inplace=True)
 
         self.in_planes = 64
@@ -391,7 +410,11 @@ class MultiBasicEncoder(nn.Module):
 
         z = self.layer5(y)
         outputs32 = [f(z) for f in self.outputs32]
-        return (outputs08, outputs16, outputs32, v) if dual_inp else (outputs08, outputs16, outputs32)
+        return (
+            (outputs08, outputs16, outputs32, v)
+            if dual_inp
+            else (outputs08, outputs16, outputs32)
+        )
 
 
 # ===========================================================================
@@ -434,7 +457,7 @@ class CorrBlockFast1D:
         batch, h1, w1, dim, w2 = corr.shape
         corr = corr.reshape(batch * h1 * w1, dim, 1, w2)
         for i in range(self.num_levels):
-            self.corr_pyramid.append(corr.view(batch, h1, w1, -1, w2 // 2 ** i))
+            self.corr_pyramid.append(corr.view(batch, h1, w1, -1, w2 // 2**i))
             corr = F.avg_pool2d(corr, [1, 2], stride=[1, 2])
 
     def __call__(self, coords):
@@ -442,7 +465,9 @@ class CorrBlockFast1D:
         bz, _, ht, wd = coords.shape
         coords = coords[:, [0]]
         for i in range(self.num_levels):
-            corr = CorrSampler.apply(self.corr_pyramid[i].squeeze(3), coords / 2 ** i, self.radius)
+            corr = CorrSampler.apply(
+                self.corr_pyramid[i].squeeze(3), coords / 2**i, self.radius
+            )
             out_pyramid.append(corr.view(bz, -1, ht, wd))
         return torch.cat(out_pyramid, dim=1)
 
@@ -485,11 +510,11 @@ class PytorchAlternateCorrBlock1D:
         for i in range(self.num_levels):
             dx = torch.zeros(1)
             dy = torch.linspace(-r, r, 2 * r + 1)
-            delta = torch.stack(
-                torch.meshgrid(dy, dx, indexing="ij"), axis=-1
-            ).to(coords.device)
+            delta = torch.stack(torch.meshgrid(dy, dx, indexing="ij"), axis=-1).to(
+                coords.device
+            )
             centroid_lvl = coords.reshape(batch, h1, w1, 1, 2).clone()
-            centroid_lvl[..., 0] = centroid_lvl[..., 0] / 2 ** i
+            centroid_lvl[..., 0] = centroid_lvl[..., 0] / 2**i
             coords_lvl = centroid_lvl + delta.view(-1, 2)
             corr = self.corr(self.fmap1, fmap2, coords_lvl)
             fmap2 = F.avg_pool2d(fmap2, [1, 2], stride=[1, 2])
@@ -520,7 +545,7 @@ class CorrBlock1D:
             corr = self.corr_pyramid[i]
             dx = torch.linspace(-r, r, 2 * r + 1)
             dx = dx.view(2 * r + 1, 1).to(coords.device)
-            x0 = dx + coords.reshape(batch * h1 * w1, 1, 1, 1) / 2 ** i
+            x0 = dx + coords.reshape(batch * h1 * w1, 1, 1, 1) / 2**i
             y0 = torch.zeros_like(x0)
             coords_lvl = torch.cat([x0, y0], dim=-1)
             corr = bilinear_sampler(corr, coords_lvl)
@@ -550,6 +575,7 @@ class AlternateCorrBlock:
 # Section 4: Update Block  (from core/update.py)
 # ===========================================================================
 
+
 class FlowHead(nn.Module):
     def __init__(self, input_dim=128, hidden_dim=256, output_dim=2):
         super(FlowHead, self).__init__()
@@ -564,9 +590,15 @@ class FlowHead(nn.Module):
 class ConvGRU(nn.Module):
     def __init__(self, hidden_dim, input_dim, kernel_size=3):
         super(ConvGRU, self).__init__()
-        self.convz = nn.Conv2d(hidden_dim + input_dim, hidden_dim, kernel_size, padding=kernel_size // 2)
-        self.convr = nn.Conv2d(hidden_dim + input_dim, hidden_dim, kernel_size, padding=kernel_size // 2)
-        self.convq = nn.Conv2d(hidden_dim + input_dim, hidden_dim, kernel_size, padding=kernel_size // 2)
+        self.convz = nn.Conv2d(
+            hidden_dim + input_dim, hidden_dim, kernel_size, padding=kernel_size // 2
+        )
+        self.convr = nn.Conv2d(
+            hidden_dim + input_dim, hidden_dim, kernel_size, padding=kernel_size // 2
+        )
+        self.convq = nn.Conv2d(
+            hidden_dim + input_dim, hidden_dim, kernel_size, padding=kernel_size // 2
+        )
 
     def forward(self, h, cz, cr, cq, *x_list):
         x = torch.cat(x_list, dim=1)
@@ -581,12 +613,24 @@ class ConvGRU(nn.Module):
 class SepConvGRU(nn.Module):
     def __init__(self, hidden_dim=128, input_dim=192 + 128):
         super(SepConvGRU, self).__init__()
-        self.convz1 = nn.Conv2d(hidden_dim + input_dim, hidden_dim, (1, 5), padding=(0, 2))
-        self.convr1 = nn.Conv2d(hidden_dim + input_dim, hidden_dim, (1, 5), padding=(0, 2))
-        self.convq1 = nn.Conv2d(hidden_dim + input_dim, hidden_dim, (1, 5), padding=(0, 2))
-        self.convz2 = nn.Conv2d(hidden_dim + input_dim, hidden_dim, (5, 1), padding=(2, 0))
-        self.convr2 = nn.Conv2d(hidden_dim + input_dim, hidden_dim, (5, 1), padding=(2, 0))
-        self.convq2 = nn.Conv2d(hidden_dim + input_dim, hidden_dim, (5, 1), padding=(2, 0))
+        self.convz1 = nn.Conv2d(
+            hidden_dim + input_dim, hidden_dim, (1, 5), padding=(0, 2)
+        )
+        self.convr1 = nn.Conv2d(
+            hidden_dim + input_dim, hidden_dim, (1, 5), padding=(0, 2)
+        )
+        self.convq1 = nn.Conv2d(
+            hidden_dim + input_dim, hidden_dim, (1, 5), padding=(0, 2)
+        )
+        self.convz2 = nn.Conv2d(
+            hidden_dim + input_dim, hidden_dim, (5, 1), padding=(2, 0)
+        )
+        self.convr2 = nn.Conv2d(
+            hidden_dim + input_dim, hidden_dim, (5, 1), padding=(2, 0)
+        )
+        self.convq2 = nn.Conv2d(
+            hidden_dim + input_dim, hidden_dim, (5, 1), padding=(2, 0)
+        )
 
     def forward(self, h, *x):
         x = torch.cat(x, dim=1)
@@ -645,30 +689,49 @@ class BasicMultiUpdateBlock(nn.Module):
         self.encoder = BasicMotionEncoder(args)
         encoder_output_dim = 128
 
-        self.gru08 = ConvGRU(hidden_dims[2], encoder_output_dim + hidden_dims[1] * (args.n_gru_layers > 1))
-        self.gru16 = ConvGRU(hidden_dims[1], hidden_dims[0] * (args.n_gru_layers == 3) + hidden_dims[2])
+        self.gru08 = ConvGRU(
+            hidden_dims[2],
+            encoder_output_dim + hidden_dims[1] * (args.n_gru_layers > 1),
+        )
+        self.gru16 = ConvGRU(
+            hidden_dims[1], hidden_dims[0] * (args.n_gru_layers == 3) + hidden_dims[2]
+        )
         self.gru32 = ConvGRU(hidden_dims[0], hidden_dims[1])
         self.flow_head = FlowHead(hidden_dims[2], hidden_dim=256, output_dim=2)
-        factor = 2 ** self.args.n_downsample
+        factor = 2**self.args.n_downsample
 
         self.mask = nn.Sequential(
             nn.Conv2d(hidden_dims[2], 256, 3, padding=1),
             nn.ReLU(inplace=True),
-            nn.Conv2d(256, (factor ** 2) * 9, 1, padding=0),
+            nn.Conv2d(256, (factor**2) * 9, 1, padding=0),
         )
 
-    def forward(self, net, inp, corr=None, flow=None, iter08=True, iter16=True, iter32=True, update=True):
+    def forward(
+        self,
+        net,
+        inp,
+        corr=None,
+        flow=None,
+        iter08=True,
+        iter16=True,
+        iter32=True,
+        update=True,
+    ):
         if iter32:
             net[2] = self.gru32(net[2], *(inp[2]), pool2x(net[1]))
         if iter16:
             if self.args.n_gru_layers > 2:
-                net[1] = self.gru16(net[1], *(inp[1]), pool2x(net[0]), interp(net[2], net[1]))
+                net[1] = self.gru16(
+                    net[1], *(inp[1]), pool2x(net[0]), interp(net[2], net[1])
+                )
             else:
                 net[1] = self.gru16(net[1], *(inp[1]), pool2x(net[0]))
         if iter08:
             motion_features = self.encoder(flow, corr)
             if self.args.n_gru_layers > 1:
-                net[0] = self.gru08(net[0], *(inp[0]), motion_features, interp(net[1], net[0]))
+                net[0] = self.gru08(
+                    net[0], *(inp[0]), motion_features, interp(net[1], net[0])
+                )
             else:
                 net[0] = self.gru08(net[0], *(inp[0]), motion_features)
 
@@ -683,6 +746,7 @@ class BasicMultiUpdateBlock(nn.Module):
 # ===========================================================================
 # Section 5: Config → args namespace adapter
 # ===========================================================================
+
 
 def _config_to_args(config: RaftStereoConfig) -> types.SimpleNamespace:
     """Convert RaftStereoConfig to the args namespace the original code expects."""
@@ -704,6 +768,7 @@ def _config_to_args(config: RaftStereoConfig) -> types.SimpleNamespace:
 # Section 6: _RAFTStereoNet  (original RAFTStereo, renamed; internal norm removed)
 # ===========================================================================
 
+
 class _RAFTStereoNet(nn.Module):
     """Internal RAFT-Stereo network.
 
@@ -724,7 +789,9 @@ class _RAFTStereoNet(nn.Module):
             norm_fn=args.context_norm,
             downsample=args.n_downsample,
         )
-        self.update_block = BasicMultiUpdateBlock(self.args, hidden_dims=args.hidden_dims)
+        self.update_block = BasicMultiUpdateBlock(
+            self.args, hidden_dims=args.hidden_dims
+        )
         self.context_zqr_convs = nn.ModuleList(
             [
                 nn.Conv2d(context_dims[i], args.hidden_dims[i] * 3, 3, padding=3 // 2)
@@ -756,7 +823,7 @@ class _RAFTStereoNet(nn.Module):
 
     def upsample_flow(self, flow, mask):
         N, D, H, W = flow.shape
-        factor = 2 ** self.args.n_downsample
+        factor = 2**self.args.n_downsample
         mask = mask.view(N, 1, 9, factor, factor, H, W)
         mask = torch.softmax(mask, dim=2)
         up_flow = F.unfold(factor * flow, [3, 3], padding=1)
@@ -813,9 +880,13 @@ class _RAFTStereoNet(nn.Module):
         elif self.args.corr_implementation == "alt_cuda":
             corr_block = AlternateCorrBlock
         else:
-            raise ValueError(f"Unknown corr_implementation: {self.args.corr_implementation!r}")
+            raise ValueError(
+                f"Unknown corr_implementation: {self.args.corr_implementation!r}"
+            )
 
-        corr_fn = corr_block(fmap1, fmap2, radius=self.args.corr_radius, num_levels=self.args.corr_levels)
+        corr_fn = corr_block(
+            fmap1, fmap2, radius=self.args.corr_radius, num_levels=self.args.corr_levels
+        )
         coords0, coords1 = self.initialize_flow(net_list[0])
 
         if flow_init is not None:
@@ -830,7 +901,12 @@ class _RAFTStereoNet(nn.Module):
             with autocast(enabled=self.args.mixed_precision):
                 if self.args.n_gru_layers == 3 and self.args.slow_fast_gru:
                     net_list = self.update_block(
-                        net_list, inp_list, iter32=True, iter16=False, iter08=False, update=False
+                        net_list,
+                        inp_list,
+                        iter32=True,
+                        iter16=False,
+                        iter08=False,
+                        update=False,
                     )
                 if self.args.n_gru_layers >= 2 and self.args.slow_fast_gru:
                     net_list = self.update_block(
@@ -874,6 +950,7 @@ class _RAFTStereoNet(nn.Module):
 # Section 7: RaftStereoModel — Public wrapper (BaseStereoModel subclass)
 # ===========================================================================
 
+
 class RaftStereoModel(BaseStereoModel):
     """RAFT-Stereo stereo matching model.
 
@@ -909,8 +986,12 @@ class RaftStereoModel(BaseStereoModel):
             Training mode:  List[Tensor(B, H, W)] — one per recurrent iteration.
         """
         # Denormalize [0,1] ImageNet-norm → [0,255] for _RAFTStereoNet
-        mean = torch.tensor(self.config.mean, device=left.device, dtype=left.dtype).view(1, 3, 1, 1)
-        std = torch.tensor(self.config.std, device=left.device, dtype=left.dtype).view(1, 3, 1, 1)
+        mean = torch.tensor(
+            self.config.mean, device=left.device, dtype=left.dtype
+        ).view(1, 3, 1, 1)
+        std = torch.tensor(self.config.std, device=left.device, dtype=left.dtype).view(
+            1, 3, 1, 1
+        )
         left_255 = (left * std + mean) * 255.0
         right_255 = (right * std + mean) * 255.0
 
@@ -956,6 +1037,8 @@ class RaftStereoModel(BaseStereoModel):
         """
         import os
 
+        trust_checkpoint = kwargs.pop("trust_checkpoint", False)
+
         # 1. Resolve variant → config
         if model_id in _RAFT_VARIANT_MAP:
             config = RaftStereoConfig.from_variant(model_id)
@@ -975,6 +1058,7 @@ class RaftStereoModel(BaseStereoModel):
         if checkpoint_path is None:
             try:
                 from huggingface_hub import hf_hub_download
+
                 checkpoint_path = hf_hub_download(
                     repo_id=config.hub_repo_id,
                     filename=config.checkpoint_filename,
@@ -991,18 +1075,16 @@ class RaftStereoModel(BaseStereoModel):
         model = cls(config)
 
         # 4. Load state dict
-        try:
-            state_dict = torch.load(checkpoint_path, map_location=device, weights_only=True)
-        except Exception:
-            logger.warning(
-                "weights_only=True failed; retrying with weights_only=False (legacy checkpoint)."
-            )
-            state_dict = torch.load(checkpoint_path, map_location=device, weights_only=False)
+        state_dict = load_checkpoint(checkpoint_path, device, trust_checkpoint)
 
         # Unwrap nested dicts (e.g. {"model": state_dict})
-        if isinstance(state_dict, dict) and "model" in state_dict and not any(
-            k.startswith("net.") or k.startswith("fnet") or k.startswith("cnet")
-            for k in state_dict
+        if (
+            isinstance(state_dict, dict)
+            and "model" in state_dict
+            and not any(
+                k.startswith("net.") or k.startswith("fnet") or k.startswith("cnet")
+                for k in state_dict
+            )
         ):
             state_dict = state_dict["model"]
 
@@ -1010,27 +1092,14 @@ class RaftStereoModel(BaseStereoModel):
         new_state_dict = {}
         for k, v in state_dict.items():
             # Strip DataParallel "module." prefix
-            new_key = k[len("module."):] if k.startswith("module.") else k
+            new_key = k[len("module.") :] if k.startswith("module.") else k
             # Prefix with "net." since we wrap as self.net
             new_state_dict[f"net.{new_key}"] = v
 
-        # 6. Load — try strict first, fall back to non-strict
-        missing, unexpected = [], []
-        try:
-            incompatible = model.load_state_dict(new_state_dict, strict=True)
-        except RuntimeError as exc:
-            logger.warning(
-                f"strict=True load failed: {exc}\n"
-                "Retrying with strict=False."
-            )
-            incompatible = model.load_state_dict(new_state_dict, strict=False)
-            missing = incompatible.missing_keys
-            unexpected = incompatible.unexpected_keys
+        # 6. Load
+        load_weights(model, new_state_dict)
 
-        if missing:
-            logger.warning(f"Missing keys in checkpoint: {missing}")
-        if unexpected:
-            logger.warning(f"Unexpected keys in checkpoint: {unexpected}")
-
-        logger.info(f"Loaded RaftStereoModel ({config.variant}) from '{checkpoint_path}'")
+        logger.info(
+            f"Loaded RaftStereoModel ({config.variant}) from '{checkpoint_path}'"
+        )
         return model

@@ -1,118 +1,64 @@
-# Dataset Integration
+# Data
 
-`stereo_matching` currently focuses on inference and does not ship a
-`stereo_matching.data` package or dataset-specific loaders. Dataset download,
-parsing, augmentation, and batching must be supplied by the application.
+Stereo samples are rectified `(left, right)` pairs with left-view disparity in
+pixels. Every bundled dataset returns:
 
-The top-level `load_dataset()` compatibility hook is reserved for a future data
-module and raises an import error in the current release. There is no `[data]`
-installation extra yet.
-
-## Expected sample format
-
-A useful dataset contract is one stereo pair and an optional ground-truth
-disparity map per sample:
-
-```python
-{
-    "left": PIL.Image.Image,          # RGB
-    "right": PIL.Image.Image,         # RGB
-    "disparity": np.ndarray | None,   # (H, W), float32 pixels
-}
-```
-
-Use positive horizontal disparity in pixels. Keep a separate boolean validity
-mask when the source dataset uses zero, negative values, infinity, or a sentinel
-to identify missing ground truth.
-
-## Common stereo datasets
-
-| Dataset | Typical use | Important format detail |
+| Key | Shape | Type |
 |---|---|---|
-| Scene Flow | Synthetic pre-training | Read the original PFM disparity files and preserve pixel units |
-| KITTI 2012 | Driving evaluation/fine-tuning | 16-bit PNG disparity is commonly stored at `value / 256` pixels |
-| KITTI 2015 | Driving evaluation/fine-tuning | Use the benchmark validity/occlusion masks appropriate to the metric |
-| Middlebury | High-resolution indoor evaluation | Resolution variants and calibration differ by release |
-| ETH3D | Sparse indoor/outdoor evaluation | Evaluate only pixels marked valid by the benchmark mask |
+| `pixel_values` | `(6, H, W)` | float32: left RGB then right RGB, in `[0, 1]` before normalisation |
+| `disparity` | `(1, H, W)` | float32, 0 where invalid |
+| `valid_mask` | `(1, H, W)` | bool |
 
-Dataset layouts change between releases, so follow the documentation shipped
-with the exact benchmark download instead of assuming a single directory tree.
+## Bundled datasets
 
-## Minimal custom dataset
+| Name | Alias | Download | Notes |
+|---|---|---|---|
+| `middlebury_2014` | `middlebury` | automatic | The 15 MiddEval3 training scenes; `resolution="Q"`, `"H"` or `"F"` |
+| `kitti_2015` | `kitti` | manual (registration) | `root/training/{image_2,image_3,disp_occ_0}` |
+| `stereo_folder` | `folder` | none | Your own pairs |
 
-The following skeleton matches files by name. Adapt disparity decoding to the
-format used by your dataset.
-
-```python
-from pathlib import Path
-
-import numpy as np
-from PIL import Image
-from torch.utils.data import Dataset
-
-
-class StereoFolderDataset(Dataset):
-    def __init__(self, root: str):
-        root = Path(root)
-        self.left_paths = sorted((root / "left").glob("*.png"))
-        self.right_dir = root / "right"
-        self.disparity_dir = root / "disparity"
-
-    def __len__(self):
-        return len(self.left_paths)
-
-    def __getitem__(self, index):
-        left_path = self.left_paths[index]
-        right_path = self.right_dir / left_path.name
-        disparity_path = self.disparity_dir / left_path.name
-
-        left = Image.open(left_path).convert("RGB")
-        right = Image.open(right_path).convert("RGB")
-        disparity = np.array(Image.open(disparity_path), dtype=np.float32) / 256.0
-        return left, right, disparity
-```
-
-Validate at construction time that every left image has a matching right image
-and, when required, a disparity file. Silent filename mismatches are especially
-costly in stereo training.
-
-## Preprocessing samples
-
-`StereoProcessor` accepts one pair at a time. For a batch, preprocess each pair
-and concatenate tensors with identical processed spatial dimensions:
+Downloads go to `~/.cache/stereo_matching/datasets`, or `$STEREO_CACHE_DIR`.
 
 ```python
-import torch
+from stereo_matching import load_dataset
 
-from stereo_matching import AutoProcessor
-
-processor = AutoProcessor.from_pretrained("raft-stereo")
-
-
-def collate_stereo(batch):
-    processed = [processor(left, right) for left, right, _ in batch]
-    left_values = torch.cat([item["left_values"] for item in processed])
-    right_values = torch.cat([item["right_values"] for item in processed])
-    original_sizes = [item["original_sizes"][0] for item in processed]
-    disparities = [disparity for _, _, disparity in batch]
-    return left_values, right_values, original_sizes, disparities
+middlebury = load_dataset("middlebury_2014", resolution="Q")
+kitti = load_dataset("kitti_2015", root="/data/kitti2015")
+mine = load_dataset("stereo_folder", root="/data/mine")
 ```
 
-Because preprocessing preserves aspect ratio, images with different aspect
-ratios can produce different widths and cannot be concatenated directly. Crop,
-pad, or bucket samples by shape before batching. Ground-truth disparity must
-receive the same spatial transform as the images, including horizontal scale
-correction after resizing.
+A folder `root` holds `left/`, `right/` and optionally `disparity/`, matched by
+file name. Or pass `left_dir=`, `right_dir=` and `disparity_dir=` separately.
+Disparity may be `.pfm`, `.npy`, or 16-bit `.png`/`.tif` divided by
+`disparity_scale` (default 256, the KITTI convention). Without a disparity
+directory every pixel is invalid, which is only useful for inference.
 
-## Stereo-safe augmentation
+## Transforms
 
-- Apply the same color transform to both images unless deliberately simulating
-  camera photometric differences.
-- Apply identical crops and vertical transforms to both images and disparity.
-- Update disparity when horizontally resizing an image.
-- Avoid independent geometric transforms that break epipolar alignment.
-- If swapping left and right during a horizontal flip, define and verify the
-  resulting disparity sign convention explicitly.
+Transforms apply the same geometry to both views and rescale disparity with the
+image width. There is no horizontal flip, which would swap the cameras.
 
-See [training.md](training.md) for the currently supported manual training
-workflow and [evaluation.md](evaluation.md) for metric definitions.
+```python
+from stereo_matching import get_stereo_train_transforms, get_stereo_val_transforms
+
+train = load_dataset(
+    "kitti_2015",
+    root="/data/kitti2015",
+    transform=get_stereo_train_transforms((320, 640)),
+)
+val = load_dataset("middlebury_2014", transform=get_stereo_val_transforms())
+```
+
+Use crop sides that are multiples of 32. Normalisation defaults to the ImageNet
+statistics that every bundled model config uses; pass `mean=` and `std=` if
+yours differ. The building blocks are in `stereo_matching.data`:
+`StereoRandomScale`, `StereoRandomCrop`, `StereoCenterCrop`,
+`StereoColorJitter`, `StereoNormalize` and `Compose`.
+
+## Custom datasets
+
+Subclass `BaseStereoDataset` and implement `__len__` and `_load_sample`, which
+returns `(left, right, disparity, valid)`: two `(H, W, 3)` uint8 arrays, a
+float32 `(H, W)` disparity and a bool `(H, W)` mask. Tensor conversion,
+`max_disparity` masking and transforms are then handled for you, and the
+dataset works with [training](training.md) and [evaluation](evaluation.md).

@@ -57,5 +57,5 @@ Thumbs.db
 examples/output/
 
 # Dataset downloads
-data/
+/data/
 /third_party

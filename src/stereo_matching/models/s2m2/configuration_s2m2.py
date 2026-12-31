@@ -1,18 +1,24 @@
+from typing import Any, Dict
+
 from ...configuration_utils import BaseStereoConfig
 
 # Map from public variant ID → internal variant key
 _S2M2_VARIANT_MAP = {
-    "s2m2":    "S",
-    "s2m2-m":  "M",
-    "s2m2-l":  "L",
+    "s2m2": "S",
+    "s2m2-m": "M",
+    "s2m2-l": "L",
     "s2m2-xl": "XL",
 }
 
-_S2M2_VARIANT_CONFIGS = {
-    "S":  {"feature_channels": 128, "num_transformer": 1, "checkpoint": "CH128NTR1.pth"},
-    "M":  {"feature_channels": 192, "num_transformer": 2, "checkpoint": "CH192NTR2.pth"},
-    "L":  {"feature_channels": 256, "num_transformer": 3, "checkpoint": "CH256NTR3.pth"},
-    "XL": {"feature_channels": 384, "num_transformer": 3, "checkpoint": "CH384NTR3.pth"},
+_S2M2_VARIANT_CONFIGS: Dict[str, Dict[str, Any]] = {
+    "S": {"feature_channels": 128, "num_transformer": 1, "checkpoint": "CH128NTR1.pth"},
+    "M": {"feature_channels": 192, "num_transformer": 2, "checkpoint": "CH192NTR2.pth"},
+    "L": {"feature_channels": 256, "num_transformer": 3, "checkpoint": "CH256NTR3.pth"},
+    "XL": {
+        "feature_channels": 384,
+        "num_transformer": 3,
+        "checkpoint": "CH384NTR3.pth",
+    },
 }
 
 _S2M2_HUB_REPO_ID = "minimok/s2m2"

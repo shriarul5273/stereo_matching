@@ -5,41 +5,46 @@ Inherits from BaseStereoConfig and maps to the original argparse namespace
 used by the RAFT-Stereo codebase.
 """
 
-from typing import Any, List, Optional
+from typing import Any, Dict, List, Optional
 
 from ...configuration_utils import BaseStereoConfig
 
 
 # Variant ID → internal variant name
 _RAFT_VARIANT_MAP = {
-    "raft-stereo":            "standard",
+    "raft-stereo": "standard",
     "raft-stereo-middlebury": "middlebury",
-    "raft-stereo-eth3d":      "eth3d",
-    "raft-stereo-realtime":   "realtime",
+    "raft-stereo-eth3d": "eth3d",
+    "raft-stereo-realtime": "realtime",
 }
 
 # HuggingFace Hub repo IDs
 _RAFT_HUB_REPOS = {
-    "standard":   "shriarul5273/RAFT-Stereo",
+    "standard": "shriarul5273/RAFT-Stereo",
     "middlebury": "shriarul5273/RAFT-Stereo",
-    "eth3d":      "shriarul5273/RAFT-Stereo",
-    "realtime":   "shriarul5273/RAFT-Stereo",
+    "eth3d": "shriarul5273/RAFT-Stereo",
+    "realtime": "shriarul5273/RAFT-Stereo",
 }
 
 # Checkpoint filenames on HuggingFace Hub
 _RAFT_CHECKPOINT_FILES = {
-    "standard":   "raftstereo-sceneflow.pth",
+    "standard": "raftstereo-sceneflow.pth",
     "middlebury": "raftstereo-middlebury.pth",
-    "eth3d":      "raftstereo-eth3d.pth",
-    "realtime":   "raftstereo-realtime.pth",
+    "eth3d": "raftstereo-eth3d.pth",
+    "realtime": "raftstereo-realtime.pth",
 }
 
 # Variant-specific config overrides
-_RAFT_VARIANT_CONFIGS = {
-    "standard":   {},
+_RAFT_VARIANT_CONFIGS: Dict[str, Dict[str, Any]] = {
+    "standard": {},
     "middlebury": {"slow_fast_gru": True},
-    "eth3d":      {},
-    "realtime":   {"slow_fast_gru": True, "n_gru_layers": 2, "n_downsample": 3, "shared_backbone": True},
+    "eth3d": {},
+    "realtime": {
+        "slow_fast_gru": True,
+        "n_gru_layers": 2,
+        "n_downsample": 3,
+        "shared_backbone": True,
+    },
 }
 
 
@@ -74,12 +79,14 @@ class RaftStereoConfig(BaseStereoConfig):
     ):
         # Apply variant-specific defaults
         variant_overrides = _RAFT_VARIANT_CONFIGS.get(variant, {})
-        n_gru_layers        = variant_overrides.get("n_gru_layers",        n_gru_layers)
-        n_downsample        = variant_overrides.get("n_downsample",        n_downsample)
-        shared_backbone     = variant_overrides.get("shared_backbone",     shared_backbone)
-        corr_implementation = variant_overrides.get("corr_implementation", corr_implementation)
-        slow_fast_gru       = variant_overrides.get("slow_fast_gru",       slow_fast_gru)
-        context_norm        = variant_overrides.get("context_norm",        context_norm)
+        n_gru_layers = variant_overrides.get("n_gru_layers", n_gru_layers)
+        n_downsample = variant_overrides.get("n_downsample", n_downsample)
+        shared_backbone = variant_overrides.get("shared_backbone", shared_backbone)
+        corr_implementation = variant_overrides.get(
+            "corr_implementation", corr_implementation
+        )
+        slow_fast_gru = variant_overrides.get("slow_fast_gru", slow_fast_gru)
+        context_norm = variant_overrides.get("context_norm", context_norm)
 
         super().__init__(**kwargs)
 

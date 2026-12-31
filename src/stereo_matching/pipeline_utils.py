@@ -68,17 +68,16 @@ class StereoPipeline:
             StereoOutput for single pair, or list of StereoOutput for batch.
         """
         # Normalize to lists
-        if not isinstance(left_images, list):
-            left_images = [left_images]
-            right_images = [right_images]
-            single = True
-        else:
-            single = False
+        single = not isinstance(left_images, list)
+        lefts = left_images if isinstance(left_images, list) else [left_images]
+        rights = right_images if isinstance(right_images, list) else [right_images]
+        if len(lefts) != len(rights):
+            raise ValueError(f"Got {len(lefts)} left and {len(rights)} right images.")
 
-        all_results = []
-        for i in range(0, len(left_images), batch_size):
-            left_batch = left_images[i : i + batch_size]
-            right_batch = right_images[i : i + batch_size]
+        all_results: List[StereoOutput] = []
+        for i in range(0, len(lefts), batch_size):
+            left_batch = lefts[i : i + batch_size]
+            right_batch = rights[i : i + batch_size]
             results = self._process_batch(
                 left_batch,
                 right_batch,
@@ -122,9 +121,7 @@ class StereoPipeline:
                 model_dtype = parameter.dtype
                 break
 
-        left_tensor = torch.cat(lefts, dim=0).to(
-            device=self.device, dtype=model_dtype
-        )
+        left_tensor = torch.cat(lefts, dim=0).to(device=self.device, dtype=model_dtype)
         right_tensor = torch.cat(rights, dim=0).to(
             device=self.device, dtype=model_dtype
         )
@@ -160,7 +157,8 @@ class StereoPipeline:
                         left_tensor.shape[-1],
                     ),
                     "max_disparity": float(
-                        disparity.max().item() if isinstance(disparity, torch.Tensor)
+                        disparity.max().item()
+                        if isinstance(disparity, torch.Tensor)
                         else max(d.max().item() for d in disparity)
                     ),
                     "focal_length": focal_length,
@@ -196,10 +194,14 @@ def pipeline(
         Configured StereoPipeline.
     """
     if task != "stereo-matching":
-        raise ValueError(f"Unsupported task '{task}'. Only 'stereo-matching' is supported.")
+        raise ValueError(
+            f"Unsupported task '{task}'. Only 'stereo-matching' is supported."
+        )
 
     if model is None:
-        raise ValueError("You must specify a model identifier (e.g. model='raft-stereo').")
+        raise ValueError(
+            "You must specify a model identifier (e.g. model='raft-stereo')."
+        )
 
     from .models.auto import AutoStereoModel, AutoProcessor
 

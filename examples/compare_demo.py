@@ -81,8 +81,10 @@ COLORMAP = "turbo"
 # Helpers
 # ---------------------------------------------------------------------------
 
+
 def _get_device() -> str:
     import torch
+
     if torch.cuda.is_available():
         return "cuda"
     if torch.backends.mps.is_available():
@@ -106,6 +108,7 @@ def _parse_k_txt(k_txt_path: str) -> tuple[float, float, float, float]:
         baseline=536.62   # millimetres
     """
     import re
+
     text = Path(k_txt_path).read_text()
     lines = text.strip().splitlines()
 
@@ -153,7 +156,7 @@ def _run_model(
     processor = StereoProcessor(model.config)
 
     inputs = processor(left_pil, right_pil)
-    left_t  = inputs["left_values"].to(device)
+    left_t = inputs["left_values"].to(device)
     right_t = inputs["right_values"].to(device)
 
     with torch.no_grad():
@@ -192,6 +195,7 @@ def _run_model(
     gc.collect()
     try:
         import torch
+
         torch.cuda.empty_cache()
     except Exception:
         pass
@@ -199,7 +203,9 @@ def _run_model(
     return status
 
 
-def _load_example_k(example_dir: Path) -> tuple[Optional[float], Optional[float], Optional[float], Optional[float]]:
+def _load_example_k(
+    example_dir: Path,
+) -> tuple[Optional[float], Optional[float], Optional[float], Optional[float]]:
     """Try to parse K.txt from an example directory."""
     k_path = example_dir / "K.txt"
     if k_path.exists():
@@ -211,6 +217,7 @@ def _load_example_k(example_dir: Path) -> tuple[Optional[float], Optional[float]
 # ---------------------------------------------------------------------------
 # Gradio event handlers
 # ---------------------------------------------------------------------------
+
 
 def run_comparison(
     left_image,
@@ -232,7 +239,7 @@ def run_comparison(
     if focal_length <= 0 or baseline <= 0:
         return [], "Please provide valid focal length and baseline (both > 0)."
 
-    left_pil  = Image.fromarray(left_image).convert("RGB")
+    left_pil = Image.fromarray(left_image).convert("RGB")
     right_pil = Image.fromarray(right_image).convert("RGB")
 
     results = []
@@ -240,14 +247,19 @@ def run_comparison(
 
     for i, model_id in enumerate([model_a, model_b], start=1):
         progress((i - 1) / 2, desc=f"Running {model_id} ...")
-        glb_fd, glb_path = tempfile.mkstemp(suffix=".glb", prefix=f"{model_id.replace('-', '_')}_")
+        # The model name comes from the request, so it is kept out of the path.
+        glb_fd, glb_path = tempfile.mkstemp(suffix=".glb", prefix="stereo_")
         os.close(glb_fd)
 
         try:
             status = _run_model(
-                model_id, left_pil, right_pil,
-                focal_length, baseline,
-                cx=None, cy=None,
+                model_id,
+                left_pil,
+                right_pil,
+                focal_length,
+                baseline,
+                cx=None,
+                cy=None,
                 glb_path=glb_path,
             )
             results.append({"name": model_id, "path": glb_path})
@@ -279,15 +291,23 @@ def _label_disparity(colored: np.ndarray, model_id: str) -> np.ndarray:
     labeled_img.fill(255)  # white background for label area
     labeled_img[40:, :] = colored
 
-    font          = cv2.FONT_HERSHEY_SIMPLEX
-    font_scale    = 0.7
+    font = cv2.FONT_HERSHEY_SIMPLEX
+    font_scale = 0.7
     font_thickness = 2
 
     text_size = cv2.getTextSize(model_id, font, font_scale, font_thickness)[0]
     text_x = (w - text_size[0]) // 2
     text_y = 28
 
-    cv2.putText(labeled_img, model_id, (text_x, text_y), font, font_scale, (0, 0, 0), font_thickness)
+    cv2.putText(
+        labeled_img,
+        model_id,
+        (text_x, text_y),
+        font,
+        font_scale,
+        (0, 0, 0),
+        font_thickness,
+    )
 
     return labeled_img
 
@@ -305,7 +325,8 @@ def _make_runtime_plot(model_ids: list[str], times_ms: list[float]):
             bar.get_width() + max(times_ms) * 0.01,
             bar.get_y() + bar.get_height() / 2,
             f"{ms:.0f} ms",
-            va="center", fontsize=10,
+            va="center",
+            fontsize=10,
         )
 
     ax.set_xlabel("Inference time (ms)")
@@ -336,22 +357,22 @@ def run_disparity_comparison(
     if model_a == model_b:
         return None, "Please select two **different** models.", None
 
-    left_pil  = Image.fromarray(left_image).convert("RGB")
+    left_pil = Image.fromarray(left_image).convert("RGB")
     right_pil = Image.fromarray(right_image).convert("RGB")
 
-    disparities  = []
+    disparities = []
     status_lines = []
-    runtimes_ms  = []
+    runtimes_ms = []
     device = _get_device()
 
     for i, model_id in enumerate([model_a, model_b], start=1):
         progress((i - 1) / 2, desc=f"Running {model_id} ...")
         try:
-            model     = AutoStereoModel.from_pretrained(model_id, device=device)
+            model = AutoStereoModel.from_pretrained(model_id, device=device)
             processor = StereoProcessor(model.config)
 
-            inputs  = processor(left_pil, right_pil)
-            left_t  = inputs["left_values"].to(device)
+            inputs = processor(left_pil, right_pil)
+            left_t = inputs["left_values"].to(device)
             right_t = inputs["right_values"].to(device)
 
             # Time only the forward pass
@@ -402,28 +423,29 @@ def run_disparity_comparison(
 def load_example(example_dir_name: str) -> tuple:
     """Load left/right images and camera params from an assets example."""
     ex_dir = ASSETS_DIR / example_dir_name
-    left_np  = np.array(Image.open(ex_dir / "left.png").convert("RGB"))
+    left_np = np.array(Image.open(ex_dir / "left.png").convert("RGB"))
     right_np = np.array(Image.open(ex_dir / "right.png").convert("RGB"))
 
     fx, _cx, _cy, baseline = _load_example_k(ex_dir)
-    focal  = fx      if fx       is not None else 500.0
+    focal = fx if fx is not None else 500.0
     baseln = baseline if baseline is not None else 0.1
 
     return left_np, right_np, focal, baseln
-
 
 
 # ---------------------------------------------------------------------------
 # Build Gradio app
 # ---------------------------------------------------------------------------
 
+
 def create_app() -> gr.Blocks:
-    example_dirs = sorted(
-        d.name for d in ASSETS_DIR.iterdir() if d.is_dir()
-    ) if ASSETS_DIR.exists() else []
+    example_dirs = (
+        sorted(d.name for d in ASSETS_DIR.iterdir() if d.is_dir())
+        if ASSETS_DIR.exists()
+        else []
+    )
 
     with gr.Blocks(title="Stereo Matching 3D Comparison") as app:
-
         gr.Markdown(
             """
 # Stereo Matching — 3D Model Comparison
@@ -479,19 +501,27 @@ The remaining models download automatically from HuggingFace Hub.
             # ---- Left column: inputs ----------------------------------------
             with gr.Column(scale=1):
                 gr.Markdown("### Images")
-                left_img  = gr.Image(label="Left image",  type="numpy")
+                left_img = gr.Image(label="Left image", type="numpy")
                 right_img = gr.Image(label="Right image", type="numpy")
 
                 gr.Markdown("### Camera intrinsics")
                 with gr.Row():
-                    focal_input    = gr.Number(label="Focal length (px)",  value=721.5, precision=2)
-                    baseline_input = gr.Number(label="Baseline (m)",        value=0.54,  precision=4)
+                    focal_input = gr.Number(
+                        label="Focal length (px)", value=721.5, precision=2
+                    )
+                    baseline_input = gr.Number(
+                        label="Baseline (m)", value=0.54, precision=4
+                    )
 
             # ---- Right column: outputs ---------------------------------------
             with gr.Column(scale=2):
                 with gr.Row():
-                    model_a = gr.Dropdown(ALL_MODELS, value=ALL_MODELS[0], label="Model A")
-                    model_b = gr.Dropdown(ALL_MODELS, value=ALL_MODELS[4], label="Model B")
+                    model_a = gr.Dropdown(
+                        ALL_MODELS, value=ALL_MODELS[0], label="Model A"
+                    )
+                    model_b = gr.Dropdown(
+                        ALL_MODELS, value=ALL_MODELS[4], label="Model B"
+                    )
 
                 with gr.Tabs():
                     with gr.Tab("3D Point Cloud"):
@@ -507,21 +537,23 @@ The remaining models download automatically from HuggingFace Hub.
                             height=520,
                             num_views=2,
                         )
-                        compare_3d_btn  = gr.Button("Compare 3D", variant="primary")
-                        status_3d_md    = gr.Markdown()
+                        compare_3d_btn = gr.Button("Compare 3D", variant="primary")
+                        status_3d_md = gr.Markdown()
 
                     with gr.Tab("Disparity"):
                         disp_slider = gr.ImageSlider(
                             label="Disparity comparison — drag to reveal",
                             type="numpy",
                         )
-                        compare_disp_btn = gr.Button("Compare Disparity", variant="primary")
-                        status_disp_md   = gr.Markdown()
-                        runtime_plot     = gr.Plot(label="Runtime comparison")
+                        compare_disp_btn = gr.Button(
+                            "Compare Disparity", variant="primary"
+                        )
+                        status_disp_md = gr.Markdown()
+                        runtime_plot = gr.Plot(label="Runtime comparison")
 
                 # keep old name alias so wire-up below still works
                 compare_btn = compare_3d_btn
-                status_md   = status_3d_md
+                status_md = status_3d_md
 
         # ---- Examples --------------------------------------------------------
         if example_dirs:
@@ -529,12 +561,14 @@ The remaining models download automatically from HuggingFace Hub.
             for ex_name in example_dirs:
                 ex_dir = ASSETS_DIR / ex_name
                 fx, _cx, _cy, baseline = _load_example_k(ex_dir)
-                example_rows.append([
-                    str(ex_dir / "left.png"),
-                    str(ex_dir / "right.png"),
-                    fx if fx is not None else 721.5,
-                    baseline if baseline is not None else 0.54,
-                ])
+                example_rows.append(
+                    [
+                        str(ex_dir / "left.png"),
+                        str(ex_dir / "right.png"),
+                        fx if fx is not None else 721.5,
+                        baseline if baseline is not None else 0.54,
+                    ]
+                )
 
             gr.Examples(
                 examples=example_rows,
@@ -564,6 +598,7 @@ The remaining models download automatically from HuggingFace Hub.
 # ---------------------------------------------------------------------------
 # Entry point
 # ---------------------------------------------------------------------------
+
 
 def main() -> None:
     app = create_app()

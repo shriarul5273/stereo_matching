@@ -59,13 +59,17 @@ ratio is preserved, bucket or pad differently shaped inputs before using
 
 ---
 
+For video, see [video.md](video.md).
+
+---
+
 ## `StereoOutput`
 
 ```python
 @dataclass
 class StereoOutput:
-    disparity: np.ndarray                        # (H, W) float32 — pixels
-    depth: Optional[np.ndarray] = None           # (H, W) float32 — metres
+    disparity: np.ndarray  # (H, W) float32 — pixels
+    depth: Optional[np.ndarray] = None  # (H, W) float32 — metres
     colored_disparity: Optional[np.ndarray] = None  # (H, W, 3) uint8 RGB
     metadata: dict = field(default_factory=dict)
 ```
@@ -97,12 +101,12 @@ inputs = processor(left_image, right_image)
 
 # Postprocess model output
 result = processor.postprocess(
-    disparity_tensor,          # Tensor (B, H', W') or (B, 1, H', W')
+    disparity_tensor,  # Tensor (B, H', W') or (B, 1, H', W')
     inputs["original_sizes"],
     colorize=True,
     colormap="turbo",
-    focal_length=721.5,        # optional
-    baseline=0.54,             # optional
+    focal_length=721.5,  # optional
+    baseline=0.54,  # optional
 )
 # result: StereoOutput (or list[StereoOutput] for batch > 1)
 ```
@@ -139,7 +143,7 @@ from stereo_matching import pipeline
 pipe = pipeline("stereo-matching", model="raft-stereo", device="cuda")
 # pipe = pipeline("stereo-matching", model="crestereo", device="cuda")
 
-left  = Image.open("left.png")
+left = Image.open("left.png")
 right = Image.open("right.png")
 result = pipe(left, right)
 
@@ -149,7 +153,7 @@ print(result.disparity.min(), result.disparity.max())
 ### Batch of pairs
 
 ```python
-lefts  = ["left0.png", "left1.png", "left2.png"]
+lefts = ["left0.png", "left1.png", "left2.png"]
 rights = ["right0.png", "right1.png", "right2.png"]
 results = pipe(lefts, rights, batch_size=2)
 
@@ -180,7 +184,7 @@ pipeline. See [quantization.md](quantization.md).
 
 ```python
 result = pipe(left, right, focal_length=721.5, baseline=0.54)
-print(result.depth)   # (H, W) float32, metres
+print(result.depth)  # (H, W) float32, metres
 ```
 
 ### Override number of recurrent iterations
@@ -191,7 +195,7 @@ from stereo_matching.models.raft_stereo import RaftStereoModel
 from stereo_matching.processing_utils import StereoProcessor
 
 model = RaftStereoModel.from_pretrained("raft-stereo", device="cuda")
-model.config.num_iters = 12   # faster inference, slightly lower accuracy
+model.config.num_iters = 12  # faster inference, slightly lower accuracy
 processor = StereoProcessor(model.config)
 
 pipe = StereoPipeline(model=model, processor=processor, device="cuda")

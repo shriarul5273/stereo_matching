@@ -11,6 +11,7 @@ from ...registry import MODEL_REGISTRY
 
 def _load_model_cls():
     from .modeling_aanet import AANetModel
+
     return AANetModel
 
 
@@ -25,6 +26,7 @@ MODEL_REGISTRY.register(
 def __getattr__(name):
     if name == "AANetModel":
         from .modeling_aanet import AANetModel
+
         return AANetModel
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 

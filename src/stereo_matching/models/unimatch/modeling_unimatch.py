@@ -13,6 +13,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torch.nn.modules.utils import _pair
 
+from ...loading import load_checkpoint, load_weights
 from ...modeling_utils import BaseStereoModel
 from .configuration_unimatch import UniMatchConfig, _UNIMATCH_VARIANT_MAP
 
@@ -22,8 +23,12 @@ logger = logging.getLogger(__name__)
 class _UniMatchInputPadder:
     def __init__(self, dims, padding_factor=32):
         self.ht, self.wd = dims[-2:]
-        pad_ht = (((self.ht // padding_factor) + 1) * padding_factor - self.ht) % padding_factor
-        pad_wd = (((self.wd // padding_factor) + 1) * padding_factor - self.wd) % padding_factor
+        pad_ht = (
+            ((self.ht // padding_factor) + 1) * padding_factor - self.ht
+        ) % padding_factor
+        pad_wd = (
+            ((self.wd // padding_factor) + 1) * padding_factor - self.wd
+        ) % padding_factor
         self._pad = [
             pad_wd // 2,
             pad_wd - pad_wd // 2,
@@ -37,7 +42,7 @@ class _UniMatchInputPadder:
     def unpad(self, x):
         ht, wd = x.shape[-2:]
         c = [self._pad[2], ht - self._pad[3], self._pad[0], wd - self._pad[1]]
-        return x[..., c[0]:c[1], c[2]:c[3]]
+        return x[..., c[0] : c[1], c[2] : c[3]]
 
 
 class _UniMatchPositionEmbeddingSine(nn.Module):
@@ -67,8 +72,12 @@ class _UniMatchPositionEmbeddingSine(nn.Module):
 
         pos_x = x_embed[:, :, :, None] / dim_t
         pos_y = y_embed[:, :, :, None] / dim_t
-        pos_x = torch.stack((pos_x[:, :, :, 0::2].sin(), pos_x[:, :, :, 1::2].cos()), dim=4).flatten(3)
-        pos_y = torch.stack((pos_y[:, :, :, 0::2].sin(), pos_y[:, :, :, 1::2].cos()), dim=4).flatten(3)
+        pos_x = torch.stack(
+            (pos_x[:, :, :, 0::2].sin(), pos_x[:, :, :, 1::2].cos()), dim=4
+        ).flatten(3)
+        pos_y = torch.stack(
+            (pos_y[:, :, :, 0::2].sin(), pos_y[:, :, :, 1::2].cos()), dim=4
+        ).flatten(3)
         return torch.cat((pos_y, pos_x), dim=3).permute(0, 3, 1, 2)
 
 
@@ -112,7 +121,9 @@ class _UniMatchMultiScaleTridentConv(nn.Module):
         self.norm = norm
         self.activation = activation
 
-        self.weight = nn.Parameter(torch.Tensor(out_channels, in_channels // groups, *self.kernel_size))
+        self.weight = nn.Parameter(
+            torch.Tensor(out_channels, in_channels // groups, *self.kernel_size)
+        )
         if bias:
             self.bias = nn.Parameter(torch.Tensor(out_channels))
         else:
@@ -123,13 +134,25 @@ class _UniMatchMultiScaleTridentConv(nn.Module):
             nn.init.constant_(self.bias, 0)
 
     def forward(self, inputs):
-        num_branch = self.num_branch if self.training or self.test_branch_idx == -1 else 1
+        num_branch = (
+            self.num_branch if self.training or self.test_branch_idx == -1 else 1
+        )
         assert len(inputs) == num_branch
 
         if self.training or self.test_branch_idx == -1:
             outputs = [
-                F.conv2d(input_item, self.weight, self.bias, stride, padding, self.dilation, self.groups)
-                for input_item, stride, padding in zip(inputs, self.strides, self.paddings)
+                F.conv2d(
+                    input_item,
+                    self.weight,
+                    self.bias,
+                    stride,
+                    padding,
+                    self.dilation,
+                    self.groups,
+                )
+                for input_item, stride, padding in zip(
+                    inputs, self.strides, self.paddings
+                )
             ]
         else:
             outputs = [
@@ -137,8 +160,12 @@ class _UniMatchMultiScaleTridentConv(nn.Module):
                     inputs[0],
                     self.weight,
                     self.bias,
-                    self.strides[self.test_branch_idx] if self.test_branch_idx == -1 else self.strides[-1],
-                    self.paddings[self.test_branch_idx] if self.test_branch_idx == -1 else self.paddings[-1],
+                    self.strides[self.test_branch_idx]
+                    if self.test_branch_idx == -1
+                    else self.strides[-1],
+                    self.paddings[self.test_branch_idx]
+                    if self.test_branch_idx == -1
+                    else self.paddings[-1],
                     self.dilation,
                     self.groups,
                 )
@@ -200,7 +227,9 @@ def _unimatch_merge_splits(splits, num_splits=2, channel_last=False):
 def _unimatch_split_feature_1d(feature, num_splits=2):
     b, w, c = feature.size()
     assert w % num_splits == 0
-    return feature.view(b, num_splits, w // num_splits, c).view(b * num_splits, w // num_splits, c)
+    return feature.view(b, num_splits, w // num_splits, c).view(
+        b * num_splits, w // num_splits, c
+    )
 
 
 def _unimatch_merge_splits_1d(splits, h, num_splits=2):
@@ -214,7 +243,9 @@ def _unimatch_window_partition_1d(x, window_size_w):
     return x.view(b, w // window_size_w, window_size_w, c).view(-1, window_size_w, c)
 
 
-def _unimatch_generate_shift_window_attn_mask(input_resolution, window_size_h, window_size_w, shift_size_h, shift_size_w, device):
+def _unimatch_generate_shift_window_attn_mask(
+    input_resolution, window_size_h, window_size_w, shift_size_h, shift_size_w, device
+):
     h, w = input_resolution
     img_mask = torch.zeros((1, h, w, 1), device=device)
     h_slices = (
@@ -233,14 +264,20 @@ def _unimatch_generate_shift_window_attn_mask(input_resolution, window_size_h, w
             img_mask[:, h_slice, w_slice, :] = cnt
             cnt += 1
 
-    mask_windows = _unimatch_split_feature(img_mask, num_splits=input_resolution[-1] // window_size_w, channel_last=True)
+    mask_windows = _unimatch_split_feature(
+        img_mask, num_splits=input_resolution[-1] // window_size_w, channel_last=True
+    )
     mask_windows = mask_windows.view(-1, window_size_h * window_size_w)
     attn_mask = mask_windows.unsqueeze(1) - mask_windows.unsqueeze(2)
-    attn_mask = attn_mask.masked_fill(attn_mask != 0, float(-100.0)).masked_fill(attn_mask == 0, 0.0)
+    attn_mask = attn_mask.masked_fill(attn_mask != 0, float(-100.0)).masked_fill(
+        attn_mask == 0, 0.0
+    )
     return attn_mask
 
 
-def _unimatch_generate_shift_window_attn_mask_1d(input_w, window_size_w, shift_size_w, device):
+def _unimatch_generate_shift_window_attn_mask_1d(
+    input_w, window_size_w, shift_size_w, device
+):
     img_mask = torch.zeros((1, input_w, 1), device=device)
     w_slices = (
         slice(0, -window_size_w),
@@ -254,7 +291,9 @@ def _unimatch_generate_shift_window_attn_mask_1d(input_w, window_size_w, shift_s
     mask_windows = _unimatch_window_partition_1d(img_mask, window_size_w)
     mask_windows = mask_windows.view(-1, window_size_w)
     attn_mask = mask_windows.unsqueeze(1) - mask_windows.unsqueeze(2)
-    attn_mask = attn_mask.masked_fill(attn_mask != 0, float(-100.0)).masked_fill(attn_mask == 0, 0.0)
+    attn_mask = attn_mask.masked_fill(attn_mask != 0, float(-100.0)).masked_fill(
+        attn_mask == 0, 0.0
+    )
     return attn_mask
 
 
@@ -297,12 +336,14 @@ def _unimatch_single_head_full_attention_1d(q, k, v, h, w):
     q = q.view(b, h, w, c)
     k = k.view(b, h, w, c)
     v = v.view(b, h, w, c)
-    scores = torch.matmul(q, k.permute(0, 1, 3, 2)) / (c ** 0.5)
+    scores = torch.matmul(q, k.permute(0, 1, 3, 2)) / (c**0.5)
     attn = torch.softmax(scores, dim=-1)
     return torch.matmul(attn, v).view(b, -1, c)
 
 
-def _unimatch_single_head_split_window_attention(q, k, v, num_splits, with_shift, h, w, attn_mask):
+def _unimatch_single_head_split_window_attention(
+    q, k, v, num_splits, with_shift, h, w, attn_mask
+):
     b, _, c = q.size()
     b_new = b * num_splits * num_splits
     window_size_h = h // num_splits
@@ -323,18 +364,26 @@ def _unimatch_single_head_split_window_attention(q, k, v, num_splits, with_shift
     k = _unimatch_split_feature(k, num_splits=num_splits, channel_last=True)
     v = _unimatch_split_feature(v, num_splits=num_splits, channel_last=True)
 
-    scores = torch.matmul(q.view(b_new, -1, c), k.view(b_new, -1, c).permute(0, 2, 1)) / (c ** 0.5)
+    scores = torch.matmul(
+        q.view(b_new, -1, c), k.view(b_new, -1, c).permute(0, 2, 1)
+    ) / (c**0.5)
     if with_shift:
         scores = scores + attn_mask.repeat(b, 1, 1)
     attn = torch.softmax(scores, dim=-1)
     out = torch.matmul(attn, v.view(b_new, -1, c))
-    out = _unimatch_merge_splits(out.view(b_new, h // num_splits, w // num_splits, c), num_splits=num_splits, channel_last=True)
+    out = _unimatch_merge_splits(
+        out.view(b_new, h // num_splits, w // num_splits, c),
+        num_splits=num_splits,
+        channel_last=True,
+    )
     if with_shift:
         out = torch.roll(out, shifts=(shift_size_h, shift_size_w), dims=(1, 2))
     return out.view(b, -1, c)
 
 
-def _unimatch_single_head_split_window_attention_1d(q, k, v, num_splits, with_shift, h, w, attn_mask):
+def _unimatch_single_head_split_window_attention_1d(
+    q, k, v, num_splits, with_shift, h, w, attn_mask
+):
     b, _, c = q.size()
     b_new = b * num_splits * h
     window_size_w = w // num_splits
@@ -352,7 +401,9 @@ def _unimatch_single_head_split_window_attention_1d(q, k, v, num_splits, with_sh
     k = _unimatch_split_feature_1d(k, num_splits=num_splits)
     v = _unimatch_split_feature_1d(v, num_splits=num_splits)
 
-    scores = torch.matmul(q.view(b_new, -1, c), k.view(b_new, -1, c).permute(0, 2, 1)) / (c ** 0.5)
+    scores = torch.matmul(
+        q.view(b_new, -1, c), k.view(b_new, -1, c).permute(0, 2, 1)
+    ) / (c**0.5)
     if with_shift:
         scores = scores + attn_mask.repeat(b * h, 1, 1)
     attn = torch.softmax(scores, dim=-1)
@@ -381,7 +432,7 @@ class _UniMatchSelfAttnPropagation(nn.Module):
         query = self.q_proj(query)
         key = self.k_proj(query)
         value = flow.view(b, flow.size(1), h * w).permute(0, 2, 1)
-        scores = torch.matmul(query, key.permute(0, 2, 1)) / (c ** 0.5)
+        scores = torch.matmul(query, key.permute(0, 2, 1)) / (c**0.5)
         prob = torch.softmax(scores, dim=-1)
         out = torch.matmul(prob, value)
         return out.view(b, h, w, value.size(-1)).permute(0, 3, 1, 2)
@@ -390,22 +441,32 @@ class _UniMatchSelfAttnPropagation(nn.Module):
         b, c, h, w = feature0.size()
         value_channel = flow.size(1)
 
-        feature0_reshape = self.q_proj(feature0.view(b, c, -1).permute(0, 2, 1)).reshape(b * h * w, 1, c)
+        feature0_reshape = self.q_proj(
+            feature0.view(b, c, -1).permute(0, 2, 1)
+        ).reshape(b * h * w, 1, c)
         kernel_size = 2 * local_window_radius + 1
-        feature0_proj = self.k_proj(feature0.view(b, c, -1).permute(0, 2, 1)).permute(0, 2, 1).reshape(b, c, h, w)
-        feature0_window = F.unfold(feature0_proj, kernel_size=kernel_size, padding=local_window_radius)
+        feature0_proj = (
+            self.k_proj(feature0.view(b, c, -1).permute(0, 2, 1))
+            .permute(0, 2, 1)
+            .reshape(b, c, h, w)
+        )
+        feature0_window = F.unfold(
+            feature0_proj, kernel_size=kernel_size, padding=local_window_radius
+        )
         feature0_window = (
-            feature0_window.view(b, c, kernel_size ** 2, h, w)
+            feature0_window.view(b, c, kernel_size**2, h, w)
             .permute(0, 3, 4, 1, 2)
-            .reshape(b * h * w, c, kernel_size ** 2)
+            .reshape(b * h * w, c, kernel_size**2)
         )
-        flow_window = F.unfold(flow, kernel_size=kernel_size, padding=local_window_radius)
+        flow_window = F.unfold(
+            flow, kernel_size=kernel_size, padding=local_window_radius
+        )
         flow_window = (
-            flow_window.view(b, value_channel, kernel_size ** 2, h, w)
+            flow_window.view(b, value_channel, kernel_size**2, h, w)
             .permute(0, 3, 4, 2, 1)
-            .reshape(b * h * w, kernel_size ** 2, value_channel)
+            .reshape(b * h * w, kernel_size**2, value_channel)
         )
-        scores = torch.matmul(feature0_reshape, feature0_window) / (c ** 0.5)
+        scores = torch.matmul(feature0_reshape, feature0_window) / (c**0.5)
         prob = torch.softmax(scores, dim=-1)
         out = torch.matmul(prob, flow_window).view(b, h, w, value_channel)
         return out.permute(0, 3, 1, 2).contiguous()
@@ -427,18 +488,24 @@ def _unimatch_generate_window_grid(h_min, h_max, w_min, w_max, len_h, len_w, dev
 
 
 def _unimatch_normalize_coords(coords, h, w):
-    c = torch.tensor([(w - 1) / 2.0, (h - 1) / 2.0], dtype=torch.float32, device=coords.device)
+    c = torch.tensor(
+        [(w - 1) / 2.0, (h - 1) / 2.0], dtype=torch.float32, device=coords.device
+    )
     return (coords - c) / c
 
 
-def _unimatch_bilinear_sample(img, sample_coords, mode="bilinear", padding_mode="zeros"):
+def _unimatch_bilinear_sample(
+    img, sample_coords, mode="bilinear", padding_mode="zeros"
+):
     if sample_coords.size(1) != 2:
         sample_coords = sample_coords.permute(0, 3, 1, 2)
     _, _, h, w = sample_coords.shape
     x_grid = 2 * sample_coords[:, 0] / (w - 1) - 1
     y_grid = 2 * sample_coords[:, 1] / (h - 1) - 1
     grid = torch.stack([x_grid, y_grid], dim=-1)
-    return F.grid_sample(img, grid, mode=mode, padding_mode=padding_mode, align_corners=True)
+    return F.grid_sample(
+        img, grid, mode=mode, padding_mode=padding_mode, align_corners=True
+    )
 
 
 def _unimatch_flow_warp(feature, flow):
@@ -452,8 +519,10 @@ def _unimatch_global_correlation_softmax_stereo(feature0, feature1):
     x_grid = torch.linspace(0, w - 1, w, device=feature0.device)
     feature0 = feature0.permute(0, 2, 3, 1)
     feature1 = feature1.permute(0, 2, 1, 3)
-    correlation = torch.matmul(feature0, feature1) / (c ** 0.5)
-    mask = torch.triu(torch.ones((w, w), device=feature0.device), diagonal=1).type_as(feature0)
+    correlation = torch.matmul(feature0, feature1) / (c**0.5)
+    mask = torch.triu(torch.ones((w, w), device=feature0.device), diagonal=1).type_as(
+        feature0
+    )
     valid_mask = (mask == 0).unsqueeze(0).unsqueeze(0).repeat(b, h, 1, 1)
     correlation[~valid_mask] = -1e9
     prob = F.softmax(correlation, dim=-1)
@@ -466,24 +535,36 @@ def _unimatch_local_correlation_softmax_stereo(feature0, feature1, local_radius)
     b, c, h, w = feature0.size()
     coords_init = _unimatch_coords_grid(b, h, w, device=feature0.device)
     coords = coords_init.view(b, 2, -1).permute(0, 2, 1).contiguous()
-    window_grid = _unimatch_generate_window_grid(0, 0, -local_radius, local_radius, 1, 2 * local_radius + 1, feature0.device)
+    window_grid = _unimatch_generate_window_grid(
+        0, 0, -local_radius, local_radius, 1, 2 * local_radius + 1, feature0.device
+    )
     window_grid = window_grid.reshape(-1, 2).repeat(b, 1, 1, 1)
     sample_coords = coords.unsqueeze(-2) + window_grid
     valid_x = (sample_coords[:, :, :, 0] >= 0) & (sample_coords[:, :, :, 0] < w)
     valid_y = (sample_coords[:, :, :, 1] >= 0) & (sample_coords[:, :, :, 1] < h)
     valid = valid_x & valid_y
     sample_coords_norm = _unimatch_normalize_coords(sample_coords, h, w)
-    window_feature = F.grid_sample(feature1, sample_coords_norm, padding_mode="zeros", align_corners=True).permute(0, 2, 1, 3)
+    window_feature = F.grid_sample(
+        feature1, sample_coords_norm, padding_mode="zeros", align_corners=True
+    ).permute(0, 2, 1, 3)
     feature0_view = feature0.permute(0, 2, 3, 1).contiguous().view(b, h * w, 1, c)
-    corr = torch.matmul(feature0_view, window_feature).view(b, h * w, -1) / (c ** 0.5)
+    corr = torch.matmul(feature0_view, window_feature).view(b, h * w, -1) / (c**0.5)
     corr[~valid] = -1e9
     prob = F.softmax(corr, dim=-1)
-    correspondence = torch.matmul(prob.unsqueeze(-2), sample_coords).squeeze(-2).view(b, h, w, 2).permute(0, 3, 1, 2).contiguous()
+    correspondence = (
+        torch.matmul(prob.unsqueeze(-2), sample_coords)
+        .squeeze(-2)
+        .view(b, h, w, 2)
+        .permute(0, 3, 1, 2)
+        .contiguous()
+    )
     flow = correspondence - coords_init
     return -flow[:, :1], prob
 
 
-def _unimatch_local_correlation_with_flow(feature0, feature1, flow, local_radius, dilation=1):
+def _unimatch_local_correlation_with_flow(
+    feature0, feature1, flow, local_radius, dilation=1
+):
     b, c, h, w = feature0.size()
     coords_init = _unimatch_coords_grid(b, h, w, device=feature0.device)
     coords = coords_init.view(b, 2, -1).permute(0, 2, 1)
@@ -500,23 +581,44 @@ def _unimatch_local_correlation_with_flow(feature0, feature1, flow, local_radius
     sample_coords = coords.unsqueeze(-2) + window_grid * dilation
     sample_coords = sample_coords + flow.view(b, 2, -1).permute(0, 2, 1).unsqueeze(-2)
     sample_coords_norm = _unimatch_normalize_coords(sample_coords, h, w)
-    window_feature = F.grid_sample(feature1, sample_coords_norm, padding_mode="zeros", align_corners=True).permute(0, 2, 1, 3)
+    window_feature = F.grid_sample(
+        feature1, sample_coords_norm, padding_mode="zeros", align_corners=True
+    ).permute(0, 2, 1, 3)
     feature0_view = feature0.permute(0, 2, 3, 1).view(b, h * w, 1, c)
-    corr = torch.matmul(feature0_view, window_feature).view(b, h * w, -1) / (c ** 0.5)
+    corr = torch.matmul(feature0_view, window_feature).view(b, h * w, -1) / (c**0.5)
     return corr.view(b, h, w, -1).permute(0, 3, 1, 2).contiguous()
 
 
 class _UniMatchResidualBlock(nn.Module):
-    def __init__(self, in_planes, planes, norm_layer=nn.InstanceNorm2d, stride=1, dilation=1):
+    def __init__(
+        self, in_planes, planes, norm_layer=nn.InstanceNorm2d, stride=1, dilation=1
+    ):
         super().__init__()
-        self.conv1 = nn.Conv2d(in_planes, planes, kernel_size=3, dilation=dilation, padding=dilation, stride=stride, bias=False)
-        self.conv2 = nn.Conv2d(planes, planes, kernel_size=3, dilation=dilation, padding=dilation, bias=False)
+        self.conv1 = nn.Conv2d(
+            in_planes,
+            planes,
+            kernel_size=3,
+            dilation=dilation,
+            padding=dilation,
+            stride=stride,
+            bias=False,
+        )
+        self.conv2 = nn.Conv2d(
+            planes,
+            planes,
+            kernel_size=3,
+            dilation=dilation,
+            padding=dilation,
+            bias=False,
+        )
         self.relu = nn.ReLU(inplace=True)
         self.norm1 = norm_layer(planes)
         self.norm2 = norm_layer(planes)
         if stride != 1 or in_planes != planes:
             self.norm3 = norm_layer(planes)
-            self.downsample = nn.Sequential(nn.Conv2d(in_planes, planes, kernel_size=1, stride=stride), self.norm3)
+            self.downsample = nn.Sequential(
+                nn.Conv2d(in_planes, planes, kernel_size=1, stride=stride), self.norm3
+            )
         else:
             self.downsample = None
 
@@ -529,18 +631,24 @@ class _UniMatchResidualBlock(nn.Module):
 
 
 class _UniMatchCNNEncoder(nn.Module):
-    def __init__(self, output_dim=128, norm_layer=nn.InstanceNorm2d, num_output_scales=2):
+    def __init__(
+        self, output_dim=128, norm_layer=nn.InstanceNorm2d, num_output_scales=2
+    ):
         super().__init__()
         self.num_branch = num_output_scales
         feature_dims = [64, 96, 128]
-        self.conv1 = nn.Conv2d(3, feature_dims[0], kernel_size=7, stride=2, padding=3, bias=False)
+        self.conv1 = nn.Conv2d(
+            3, feature_dims[0], kernel_size=7, stride=2, padding=3, bias=False
+        )
         self.norm1 = norm_layer(feature_dims[0])
         self.relu1 = nn.ReLU(inplace=True)
         self.in_planes = feature_dims[0]
         self.layer1 = self._make_layer(feature_dims[0], stride=1, norm_layer=norm_layer)
         self.layer2 = self._make_layer(feature_dims[1], stride=2, norm_layer=norm_layer)
         stride = 2 if num_output_scales == 1 else 1
-        self.layer3 = self._make_layer(feature_dims[2], stride=stride, norm_layer=norm_layer)
+        self.layer3 = self._make_layer(
+            feature_dims[2], stride=stride, norm_layer=norm_layer
+        )
         self.conv2 = nn.Conv2d(feature_dims[2], output_dim, 1, 1, 0)
         if self.num_branch > 1:
             self.trident_conv = _UniMatchMultiScaleTridentConv(
@@ -554,7 +662,9 @@ class _UniMatchCNNEncoder(nn.Module):
 
         for module in self.modules():
             if isinstance(module, nn.Conv2d):
-                nn.init.kaiming_normal_(module.weight, mode="fan_out", nonlinearity="relu")
+                nn.init.kaiming_normal_(
+                    module.weight, mode="fan_out", nonlinearity="relu"
+                )
             elif isinstance(module, (nn.BatchNorm2d, nn.InstanceNorm2d, nn.GroupNorm)):
                 if module.weight is not None:
                     nn.init.constant_(module.weight, 1)
@@ -562,8 +672,12 @@ class _UniMatchCNNEncoder(nn.Module):
                     nn.init.constant_(module.bias, 0)
 
     def _make_layer(self, dim, stride=1, dilation=1, norm_layer=nn.InstanceNorm2d):
-        layer1 = _UniMatchResidualBlock(self.in_planes, dim, norm_layer=norm_layer, stride=stride, dilation=dilation)
-        layer2 = _UniMatchResidualBlock(dim, dim, norm_layer=norm_layer, stride=1, dilation=dilation)
+        layer1 = _UniMatchResidualBlock(
+            self.in_planes, dim, norm_layer=norm_layer, stride=stride, dilation=dilation
+        )
+        layer2 = _UniMatchResidualBlock(
+            dim, dim, norm_layer=norm_layer, stride=1, dilation=dilation
+        )
         self.in_planes = dim
         return nn.Sequential(layer1, layer2)
 
@@ -596,7 +710,17 @@ class _UniMatchTransformerLayer(nn.Module):
             )
             self.norm2 = nn.LayerNorm(d_model)
 
-    def forward(self, source, target, height, width, shifted_window_attn_mask, shifted_window_attn_mask_1d, attn_num_splits, with_shift):
+    def forward(
+        self,
+        source,
+        target,
+        height,
+        width,
+        shifted_window_attn_mask,
+        shifted_window_attn_mask_1d,
+        attn_num_splits,
+        with_shift,
+    ):
         query, key, value = source, target, target
         is_self_attn = (query - key).abs().max() < 1e-6
         query = self.q_proj(query)
@@ -606,17 +730,33 @@ class _UniMatchTransformerLayer(nn.Module):
         if is_self_attn:
             if attn_num_splits > 1:
                 message = _unimatch_single_head_split_window_attention(
-                    query, key, value, attn_num_splits, with_shift, height, width, shifted_window_attn_mask
+                    query,
+                    key,
+                    value,
+                    attn_num_splits,
+                    with_shift,
+                    height,
+                    width,
+                    shifted_window_attn_mask,
                 )
             else:
                 message = _unimatch_single_head_full_attention(query, key, value)
         else:
             if attn_num_splits > 1:
                 message = _unimatch_single_head_split_window_attention_1d(
-                    query, key, value, attn_num_splits, with_shift, height, width, shifted_window_attn_mask_1d
+                    query,
+                    key,
+                    value,
+                    attn_num_splits,
+                    with_shift,
+                    height,
+                    width,
+                    shifted_window_attn_mask_1d,
                 )
             else:
-                message = _unimatch_single_head_full_attention_1d(query, key, value, height, width)
+                message = _unimatch_single_head_full_attention_1d(
+                    query, key, value, height, width
+                )
 
         message = self.merge(message)
         message = self.norm1(message)
@@ -629,10 +769,27 @@ class _UniMatchTransformerLayer(nn.Module):
 class _UniMatchTransformerBlock(nn.Module):
     def __init__(self, d_model=128, nhead=1, ffn_dim_expansion=4):
         super().__init__()
-        self.self_attn = _UniMatchTransformerLayer(d_model=d_model, nhead=nhead, no_ffn=True, ffn_dim_expansion=ffn_dim_expansion)
-        self.cross_attn_ffn = _UniMatchTransformerLayer(d_model=d_model, nhead=nhead, ffn_dim_expansion=ffn_dim_expansion)
+        self.self_attn = _UniMatchTransformerLayer(
+            d_model=d_model,
+            nhead=nhead,
+            no_ffn=True,
+            ffn_dim_expansion=ffn_dim_expansion,
+        )
+        self.cross_attn_ffn = _UniMatchTransformerLayer(
+            d_model=d_model, nhead=nhead, ffn_dim_expansion=ffn_dim_expansion
+        )
 
-    def forward(self, source, target, height, width, shifted_window_attn_mask, shifted_window_attn_mask_1d, attn_num_splits, with_shift):
+    def forward(
+        self,
+        source,
+        target,
+        height,
+        width,
+        shifted_window_attn_mask,
+        shifted_window_attn_mask_1d,
+        attn_num_splits,
+        with_shift,
+    ):
         source = self.self_attn(
             source,
             source,
@@ -660,7 +817,9 @@ class _UniMatchFeatureTransformer(nn.Module):
         super().__init__()
         self.layers = nn.ModuleList(
             [
-                _UniMatchTransformerBlock(d_model=d_model, nhead=nhead, ffn_dim_expansion=ffn_dim_expansion)
+                _UniMatchTransformerBlock(
+                    d_model=d_model, nhead=nhead, ffn_dim_expansion=ffn_dim_expansion
+                )
                 for _ in range(num_layers)
             ]
         )
@@ -731,12 +890,24 @@ class _UniMatchSepConvGRU(nn.Module):
     def __init__(self, hidden_dim=128, input_dim=192 + 128, kernel_size=5):
         super().__init__()
         padding = (kernel_size - 1) // 2
-        self.convz1 = nn.Conv2d(hidden_dim + input_dim, hidden_dim, (1, kernel_size), padding=(0, padding))
-        self.convr1 = nn.Conv2d(hidden_dim + input_dim, hidden_dim, (1, kernel_size), padding=(0, padding))
-        self.convq1 = nn.Conv2d(hidden_dim + input_dim, hidden_dim, (1, kernel_size), padding=(0, padding))
-        self.convz2 = nn.Conv2d(hidden_dim + input_dim, hidden_dim, (kernel_size, 1), padding=(padding, 0))
-        self.convr2 = nn.Conv2d(hidden_dim + input_dim, hidden_dim, (kernel_size, 1), padding=(padding, 0))
-        self.convq2 = nn.Conv2d(hidden_dim + input_dim, hidden_dim, (kernel_size, 1), padding=(padding, 0))
+        self.convz1 = nn.Conv2d(
+            hidden_dim + input_dim, hidden_dim, (1, kernel_size), padding=(0, padding)
+        )
+        self.convr1 = nn.Conv2d(
+            hidden_dim + input_dim, hidden_dim, (1, kernel_size), padding=(0, padding)
+        )
+        self.convq1 = nn.Conv2d(
+            hidden_dim + input_dim, hidden_dim, (1, kernel_size), padding=(0, padding)
+        )
+        self.convz2 = nn.Conv2d(
+            hidden_dim + input_dim, hidden_dim, (kernel_size, 1), padding=(padding, 0)
+        )
+        self.convr2 = nn.Conv2d(
+            hidden_dim + input_dim, hidden_dim, (kernel_size, 1), padding=(padding, 0)
+        )
+        self.convq2 = nn.Conv2d(
+            hidden_dim + input_dim, hidden_dim, (kernel_size, 1), padding=(padding, 0)
+        )
 
     def forward(self, h, x):
         hx = torch.cat([h, x], dim=1)
@@ -772,15 +943,26 @@ class _UniMatchBasicMotionEncoder(nn.Module):
 
 
 class _UniMatchBasicUpdateBlock(nn.Module):
-    def __init__(self, corr_channels=81, hidden_dim=128, context_dim=128, downsample_factor=4, flow_dim=1):
+    def __init__(
+        self,
+        corr_channels=81,
+        hidden_dim=128,
+        context_dim=128,
+        downsample_factor=4,
+        flow_dim=1,
+    ):
         super().__init__()
-        self.encoder = _UniMatchBasicMotionEncoder(corr_channels=corr_channels, flow_channels=flow_dim)
-        self.gru = _UniMatchSepConvGRU(hidden_dim=hidden_dim, input_dim=context_dim + hidden_dim)
+        self.encoder = _UniMatchBasicMotionEncoder(
+            corr_channels=corr_channels, flow_channels=flow_dim
+        )
+        self.gru = _UniMatchSepConvGRU(
+            hidden_dim=hidden_dim, input_dim=context_dim + hidden_dim
+        )
         self.flow_head = _UniMatchFlowHead(hidden_dim, hidden_dim=256, out_dim=flow_dim)
         self.mask = nn.Sequential(
             nn.Conv2d(hidden_dim, 256, 3, padding=1),
             nn.ReLU(inplace=True),
-            nn.Conv2d(256, downsample_factor ** 2 * 9, 1, padding=0),
+            nn.Conv2d(256, downsample_factor**2 * 9, 1, padding=0),
         )
 
     def forward(self, net, inp, corr, flow):
@@ -797,14 +979,18 @@ class _UniMatchStereoNet(nn.Module):
         self.feature_channels = config.feature_channels
         self.num_scales = config.num_scales
         self.upsample_factor = config.upsample_factor
-        self.backbone = _UniMatchCNNEncoder(output_dim=config.feature_channels, num_output_scales=config.num_scales)
+        self.backbone = _UniMatchCNNEncoder(
+            output_dim=config.feature_channels, num_output_scales=config.num_scales
+        )
         self.transformer = _UniMatchFeatureTransformer(
             num_layers=config.num_transformer_layers,
             d_model=config.feature_channels,
             nhead=config.num_head,
             ffn_dim_expansion=config.ffn_dim_expansion,
         )
-        self.feature_flow_attn = _UniMatchSelfAttnPropagation(in_channels=config.feature_channels)
+        self.feature_flow_attn = _UniMatchSelfAttnPropagation(
+            in_channels=config.feature_channels
+        )
         self.refine_proj = nn.Conv2d(config.feature_channels, 256, 1)
         self.refine = _UniMatchBasicUpdateBlock(
             corr_channels=(2 * 4 + 1) ** 2,
@@ -823,24 +1009,49 @@ class _UniMatchStereoNet(nn.Module):
         return feature0, feature1
 
     def upsample_flow(self, flow, upsample_factor):
-        return F.interpolate(flow, scale_factor=upsample_factor, mode="bilinear", align_corners=True) * upsample_factor
+        return (
+            F.interpolate(
+                flow, scale_factor=upsample_factor, mode="bilinear", align_corners=True
+            )
+            * upsample_factor
+        )
 
-    def forward(self, img0, img1, attn_splits_list, corr_radius_list, prop_radius_list, num_reg_refine):
+    def forward(
+        self,
+        img0,
+        img1,
+        attn_splits_list,
+        corr_radius_list,
+        prop_radius_list,
+        num_reg_refine,
+    ):
         disp_preds = []
         feature0_list, feature1_list = self.extract_feature(img0, img1)
         disparity = None
 
-        assert len(attn_splits_list) == len(corr_radius_list) == len(prop_radius_list) == self.num_scales
+        assert (
+            len(attn_splits_list)
+            == len(corr_radius_list)
+            == len(prop_radius_list)
+            == self.num_scales
+        )
 
         for scale_idx in range(self.num_scales):
             feature0 = feature0_list[scale_idx]
             feature1 = feature1_list[scale_idx]
             feature0_ori = feature0
             feature1_ori = feature1
-            upsample_factor = self.upsample_factor * (2 ** (self.num_scales - 1 - scale_idx))
+            upsample_factor = self.upsample_factor * (
+                2 ** (self.num_scales - 1 - scale_idx)
+            )
 
             if disparity is not None:
-                disparity = F.interpolate(disparity, scale_factor=2, mode="bilinear", align_corners=True) * 2
+                disparity = (
+                    F.interpolate(
+                        disparity, scale_factor=2, mode="bilinear", align_corners=True
+                    )
+                    * 2
+                )
                 displace = torch.cat((-disparity, torch.zeros_like(disparity)), dim=1)
                 feature1 = _unimatch_flow_warp(feature1, displace)
 
@@ -848,19 +1059,31 @@ class _UniMatchStereoNet(nn.Module):
             corr_radius = corr_radius_list[scale_idx]
             prop_radius = prop_radius_list[scale_idx]
 
-            feature0, feature1 = _unimatch_feature_add_position(feature0, feature1, attn_splits, self.feature_channels)
-            feature0, feature1 = self.transformer(feature0, feature1, attn_num_splits=attn_splits)
+            feature0, feature1 = _unimatch_feature_add_position(
+                feature0, feature1, attn_splits, self.feature_channels
+            )
+            feature0, feature1 = self.transformer(
+                feature0, feature1, attn_num_splits=attn_splits
+            )
 
             if corr_radius == -1:
-                disparity_pred = _unimatch_global_correlation_softmax_stereo(feature0, feature1)[0]
+                disparity_pred = _unimatch_global_correlation_softmax_stereo(
+                    feature0, feature1
+                )[0]
             else:
-                disparity_pred = _unimatch_local_correlation_softmax_stereo(feature0, feature1, corr_radius)[0]
+                disparity_pred = _unimatch_local_correlation_softmax_stereo(
+                    feature0, feature1, corr_radius
+                )[0]
 
-            disparity = disparity + disparity_pred if disparity is not None else disparity_pred
+            disparity = (
+                disparity + disparity_pred if disparity is not None else disparity_pred
+            )
             disparity = disparity.clamp(min=0)
 
             if self.training:
-                disp_bilinear = self.upsample_flow(disparity, upsample_factor=upsample_factor)
+                disp_bilinear = self.upsample_flow(
+                    disparity, upsample_factor=upsample_factor
+                )
                 disp_preds.append(disp_bilinear)
 
             disparity = self.feature_flow_attn(
@@ -876,22 +1099,32 @@ class _UniMatchStereoNet(nn.Module):
 
             if scale_idx == self.num_scales - 1:
                 if self.training:
-                    disp_up = self.upsample_flow(disparity, upsample_factor=upsample_factor)
+                    disp_up = self.upsample_flow(
+                        disparity, upsample_factor=upsample_factor
+                    )
                     disp_preds.append(disp_up)
 
                 for refine_iter_idx in range(num_reg_refine):
                     disparity = disparity.detach()
-                    displace = torch.cat((-disparity, torch.zeros_like(disparity)), dim=1)
-                    correlation = _unimatch_local_correlation_with_flow(feature0_ori, feature1_ori, flow=displace, local_radius=4)
+                    displace = torch.cat(
+                        (-disparity, torch.zeros_like(disparity)), dim=1
+                    )
+                    correlation = _unimatch_local_correlation_with_flow(
+                        feature0_ori, feature1_ori, flow=displace, local_radius=4
+                    )
                     proj = self.refine_proj(feature0)
                     net, inp = torch.chunk(proj, chunks=2, dim=1)
                     net = torch.tanh(net)
                     inp = torch.relu(inp)
-                    net, up_mask, residual_disp = self.refine(net, inp, correlation, disparity.clone())
+                    net, up_mask, residual_disp = self.refine(
+                        net, inp, correlation, disparity.clone()
+                    )
                     disparity = (disparity + residual_disp).clamp(min=0)
 
                     if self.training or refine_iter_idx == num_reg_refine - 1:
-                        disp_up = _unimatch_upsample_flow_with_mask(disparity, up_mask, upsample_factor=self.upsample_factor)
+                        disp_up = _unimatch_upsample_flow_with_mask(
+                            disparity, up_mask, upsample_factor=self.upsample_factor
+                        )
                         disp_preds.append(disp_up)
 
         return {"flow_preds": [pred.squeeze(1) for pred in disp_preds]}
@@ -920,7 +1153,9 @@ class UniMatchModel(BaseStereoModel):
         self.net = _UniMatchStereoNet(config)
 
     def forward(self, left: torch.Tensor, right: torch.Tensor):
-        padder = _UniMatchInputPadder(left.shape, padding_factor=self.config.padding_factor)
+        padder = _UniMatchInputPadder(
+            left.shape, padding_factor=self.config.padding_factor
+        )
         left_pad, right_pad = padder.pad(left, right)
         preds = self.net(
             left_pad,
@@ -944,6 +1179,7 @@ class UniMatchModel(BaseStereoModel):
         device: str = "cpu",
         **kwargs: Any,
     ) -> "UniMatchModel":
+        trust_checkpoint = kwargs.pop("trust_checkpoint", False)
         if model_id in _UNIMATCH_VARIANT_MAP:
             config = UniMatchConfig.from_variant(model_id)
             checkpoint_path = None
@@ -959,13 +1195,11 @@ class UniMatchModel(BaseStereoModel):
 
         if checkpoint_path is None:
             try:
-                raw = torch.hub.load_state_dict_from_url(
-                    config.checkpoint_url,
-                    model_dir=os.path.expanduser("~/.cache/stereo_matching/unimatch"),
-                    map_location=device,
-                    progress=True,
-                    file_name=config.checkpoint_filename,
-                )
+                cache_dir = os.path.expanduser("~/.cache/stereo_matching/unimatch")
+                downloaded = os.path.join(cache_dir, config.checkpoint_filename)
+                if not os.path.isfile(downloaded):
+                    os.makedirs(cache_dir, exist_ok=True)
+                    torch.hub.download_url_to_file(config.checkpoint_url, downloaded)
             except Exception as exc:
                 raise RuntimeError(
                     f"Could not download UniMatch checkpoint for '{model_id}'.\n"
@@ -973,28 +1207,18 @@ class UniMatchModel(BaseStereoModel):
                     f"Error: {exc}"
                 ) from exc
         else:
-            try:
-                raw = torch.load(checkpoint_path, map_location=device, weights_only=True)
-            except Exception:
-                raw = torch.load(checkpoint_path, map_location=device, weights_only=False)
+            downloaded = checkpoint_path
 
+        raw = load_checkpoint(downloaded, device, trust_checkpoint)
         state_dict = _extract_state_dict(raw)
         model = cls(config)
 
         new_state_dict = {}
         for key, value in state_dict.items():
-            key = key[len("module."):] if key.startswith("module.") else key
+            key = key[len("module.") :] if key.startswith("module.") else key
             new_state_dict[f"net.{key}"] = value
 
-        try:
-            model.load_state_dict(new_state_dict, strict=True)
-        except RuntimeError as exc:
-            logger.warning("strict=True load failed for UniMatch: %s\nRetrying with strict=False.", exc)
-            incompatible = model.load_state_dict(new_state_dict, strict=False)
-            if incompatible.missing_keys:
-                logger.warning("Missing keys: %s", incompatible.missing_keys)
-            if incompatible.unexpected_keys:
-                logger.warning("Unexpected keys: %s", incompatible.unexpected_keys)
+        load_weights(model, new_state_dict)
 
         source = checkpoint_path or config.checkpoint_url
         logger.info("Loaded UniMatchModel (%s) from '%s'", config.variant, source)
